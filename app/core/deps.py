@@ -1,5 +1,5 @@
 from typing import Annotated
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from jose import JWTError
@@ -108,7 +108,13 @@ def _fetch_active_user(db: Session, user_id: str) -> User:
 # Core dependency — used by most routes
 # ─────────────────────────────────────────
 
+# Add this optimised version of get_current_user at the bottom of deps.py
+# It reads from request.state (stamped by middleware) before falling back
+# to full decode. Replace the existing get_current_user with this.
+
+
 def get_current_user(
+    request: Request,
     credentials: Annotated[
         HTTPAuthorizationCredentials | None,
         Depends(bearer_scheme)
@@ -116,17 +122,19 @@ def get_current_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
     """
-    The primary auth dependency. Inject into any route that
-    requires a logged-in user regardless of role.
-
-    Usage:
-        @router.get("/me")
-        def me(user: CurrentUser):
-            return user
+    Reads user_id from request.state (set by AuthMiddleware).
+    Falls back to full token decode if state is missing (e.g. tests).
+    Then does one DB fetch to confirm user is still active.
     """
-    token   = _extract_token(credentials)
-    payload = _decode_access_token(token)
-    user_id = extract_user_id(payload)
+    # Fast path — middleware already decoded the token
+    user_id = getattr(request.state, "user_id", None)
+
+    # Slow path — no middleware (direct test calls, etc.)
+    if not user_id:
+        token   = _extract_token(credentials)
+        payload = _decode_access_token(token)
+        user_id = extract_user_id(payload)
+
     return _fetch_active_user(db, user_id)
 
 

@@ -1,0 +1,91 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import settings
+from app.core.database import verify_database_connection, create_all_tables
+from app.middleware.auth_middleware import AuthMiddleware
+from app.api.router import api_router
+
+
+# ─────────────────────────────────────────
+# Lifespan — startup + shutdown hooks
+# ─────────────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # ── Startup ──
+    print(f"\n{'='*40}")
+    print(f"  {settings.APP_NAME}  [{settings.APP_ENV}]")
+    print(f"{'='*40}")
+
+    # 1. Confirm DB is reachable
+    verify_database_connection()
+
+    # 2. Create tables (local only — prod uses Alembic)
+    if settings.APP_ENV == "local":
+        create_all_tables()
+
+    # 3. Seed demo admin (local only)
+    if settings.APP_ENV == "local":
+        from app.core.database import SessionLocal
+        from app.services.auth_service import seed_admin_user
+        db = SessionLocal()
+        try:
+            seed_admin_user(db)
+        finally:
+            db.close()
+
+    print(f"\n[App] Ready — http://localhost:8000")
+    print(f"[App] Swagger  → http://localhost:8000/docs\n")
+
+    yield  # server is running
+
+    # ── Shutdown ──
+    print("\n[App] Shutting down...")
+
+
+# ─────────────────────────────────────────
+# App factory
+# ─────────────────────────────────────────
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version="0.1.0",
+        description="Patient follow-up management system",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        lifespan=lifespan,
+    )
+
+    # ── CORS ──
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # ── Auth middleware ──
+    # Added after CORS — middleware executes bottom-up in Starlette,
+    # so CORS headers are set before auth rejects a request.
+    app.add_middleware(AuthMiddleware)
+
+    # ── Routes ──
+    app.include_router(api_router)
+
+    # ── Health check ──
+    @app.get("/health", tags=["Health"], include_in_schema=False)
+    def health():
+        return {"status": "ok", "app": settings.APP_NAME}
+
+    @app.get("/", tags=["Health"], include_in_schema=False)
+    def root():
+        return {"message": f"Welcome to {settings.APP_NAME} API"}
+
+    return app
+
+
+app = create_app()
