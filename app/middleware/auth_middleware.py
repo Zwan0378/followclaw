@@ -28,14 +28,13 @@ PUBLIC_PREFIXES: tuple[str, ...] = (
     "/redoc",
     "/openapi",
     "/static",
+    "/ws",          # ← WebSocket endpoints don't go through HTTP middleware,
+                    #   but listing this here is documentation-as-code: it
+                    #   reminds future devs that /ws/* is intentionally open.
 )
 
 
 def _is_public(path: str) -> bool:
-    """
-    Returns True if the route should skip auth middleware.
-    Checked before any token extraction — keeps public routes fast.
-    """
     if path in PUBLIC_PATHS:
         return True
     return any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES)
@@ -55,14 +54,6 @@ class AuthMiddleware(BaseHTTPMiddleware):
       3. Reject requests with an invalid / expired token.
       4. Inject decoded token claims into request.state so route handlers
          and dependencies can read them without re-decoding.
-
-    What this does NOT do:
-      - DB lookups (that's get_current_user in deps.py).
-      - Role enforcement (that's _require_role in deps.py).
-      - Business logic of any kind.
-
-    Keeping middleware thin means it stays fast — it runs on every
-    single request so every millisecond counts.
     """
 
     def __init__(self, app: ASGIApp):
@@ -71,11 +62,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path
 
-        # ── Step 1: pass public routes straight through ──
         if _is_public(path):
             return await call_next(request)
 
-        # ── Step 2: extract Authorization header ──
         auth_header = request.headers.get("Authorization")
         if not auth_header:
             return self._unauthorized(
@@ -92,32 +81,22 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         token = parts[1]
 
-        # ── Step 3: decode and validate token ──
         try:
             payload = decode_token(token)
         except JWTError as e:
             return self._unauthorized(f"Token invalid or expired: {e}")
 
-        # ── Step 4: confirm it is an access token ──
         if payload.get("type") != ACCESS_TOKEN_TYPE:
             return self._unauthorized(
                 "Wrong token type. Use your access token, not refresh token."
             )
 
-        # ── Step 5: stamp decoded claims onto request.state ──
-        # Downstream deps (get_current_user) can read these directly.
-        # Avoids re-decoding the token for every dependency in the chain.
         request.state.user_id = payload.get("sub")
         request.state.role    = payload.get("role")
         request.state.token   = token
         request.state.payload = payload
 
-        # ── Step 6: pass to the next handler ──
         return await call_next(request)
-
-    # ─────────────────────────────────────────
-    # Response helpers
-    # ─────────────────────────────────────────
 
     @staticmethod
     def _unauthorized(detail: str) -> JSONResponse:

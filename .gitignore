@@ -1,8 +1,27 @@
+﻿# Environment
 .env
+
+# Python virtualenv
+venv/
 pyvenv.cfg
-
-
-
 /Lib
 /Scripts
 /include
+
+# Python bytecode cache
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test/coverage
+.pytest_cache/
+.coverage
+htmlcov/

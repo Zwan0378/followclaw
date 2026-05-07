@@ -9,16 +9,18 @@ from app.core.database import Base
 
 
 class MessageChannel(str, enum.Enum):
-    sms   = "sms"
-    email = "email"
-    push  = "push"
+    sms      = "sms"
+    email    = "email"
+    push     = "push"
+    telegram = "telegram"   # ← NEW: channel for Telegram bot delivery
+    whatsapp = "whatsapp"   # ← NEW: reserved for future Twilio integration
 
 
 class MessageStatus(str, enum.Enum):
-    queued   = "queued"    # created, not yet sent
-    sent     = "sent"      # dispatched (or logged in MVP)
-    failed   = "failed"    # dispatch failed after retries
-    delivered = "delivered" # confirmed delivery (Twilio webhook, future)
+    queued    = "queued"     # created, not yet sent
+    sent      = "sent"       # dispatched (or logged in MVP)
+    failed    = "failed"     # dispatch failed after retries
+    delivered = "delivered"  # confirmed delivery (Twilio webhook, future)
 
 
 class MessageType(str, enum.Enum):
@@ -26,6 +28,7 @@ class MessageType(str, enum.Enum):
     escalation_alert   = "escalation_alert"    # doctor notified of HIGH triage
     welcome            = "welcome"             # onboarding message
     manual             = "manual"              # sent manually by staff
+    ai_reply           = "ai_reply"            # ← NEW: AI-generated patient reply
 
 
 class MessageLog(Base):
@@ -63,8 +66,7 @@ class MessageLog(Base):
     # details later, but we need to know what we actually sent to
     recipient_contact = Column(String(255), nullable=False)
 
-    # External provider reference (Twilio SID, SendGrid ID, etc.)
-    # Null for MVP since we're not calling real providers
+    # External provider reference (Twilio SID, SendGrid ID, Telegram message_id, etc.)
     provider_ref = Column(String(255), nullable=True)
 
     # Error detail if status=failed

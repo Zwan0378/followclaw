@@ -10,3 +10,12 @@ from app.schemas.user import (
     UserOut,
     UserWithToken,
 )
+from app.schemas.conversation import (
+    PatientOut,
+    MessageOut,
+    ConversationListItem,
+    ConversationDetail,
+    DashboardSummary,
+    WSAlertPayload,
+    WSMessagePayload,
+)

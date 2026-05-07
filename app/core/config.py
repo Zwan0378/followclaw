@@ -22,6 +22,22 @@ class Settings(BaseSettings):
     # CORS — stored as a comma-separated string in .env, parsed into a list
     ALLOWED_ORIGINS: str = "http://localhost:3000"
 
+    # ─────────────────────────────────────────
+    # AI service — Anthropic Claude
+    # ─────────────────────────────────────────
+    # Get a key at: https://console.anthropic.com
+    ANTHROPIC_API_KEY: str = ""
+
+    # Default model — Sonnet is plenty for triage classification.
+    # Override in .env if you want Haiku (cheaper) or Opus (smartest).
+    ANTHROPIC_MODEL_REPLY: str  = "claude-sonnet-4-5"
+    ANTHROPIC_MODEL_RISK:  str  = "claude-sonnet-4-5"
+
+    # ─────────────────────────────────────────
+    # Telegram bot — get token from @BotFather
+    # ─────────────────────────────────────────
+    TELEGRAM_BOT_TOKEN: str = ""
+
     @property
     def allowed_origins_list(self) -> List[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",")]

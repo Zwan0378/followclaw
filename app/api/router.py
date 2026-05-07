@@ -1,12 +1,16 @@
 from fastapi import APIRouter
-from app.api.auth import router as auth_router
+
+from app.api.auth          import router as auth_router
+from app.api.conversations import router as conversations_router
+from app.api.websocket     import router as websocket_router
 
 # Master router — every sub-router is registered here.
 # main.py includes only this one router.
-# Adding a new domain (patients, discharges) = one line here.
 api_router = APIRouter()
 
 api_router.include_router(auth_router)
+api_router.include_router(conversations_router)
+api_router.include_router(websocket_router)
 
 # Future routers slot in below — uncomment as we build them:
 # from app.api.patients   import router as patients_router
