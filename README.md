@@ -214,3 +214,50 @@ None
 ---
 
 **Healthcare Data Notice:** This application processes Protected Health Information. Operators are responsible for ensuring deployment complies with all applicable data protection laws in their jurisdiction.
+
+
+
+
+# Followclaw - Startup Guide
+
+After rebooting your computer, follow these steps to start the full system.
+You need **3 terminal windows** running simultaneously.
+
+## Terminal 1 - Backend (FastAPI)
+
+```powershell
+cd C:\Users\Zifan\DTE401\backend
+.\venv\Scripts\Activate.ps1
+uvicorn app.main:app --reload --port 8000
+```
+
+You should see `[App] Ready - http://localhost:8000` once it boots.
+
+API docs: http://localhost:8000/docs
+
+## Terminal 2 - Frontend (React)
+
+```powershell
+cd C:\Users\Zifan\DTE401\frontend
+npm run dev
+```
+
+You should see `Local: http://localhost:5173/`.
+
+Open in browser: http://localhost:5173/
+
+## Terminal 3 - Telegram Bot
+
+```powershell
+cd C:\Users\Zifan\DTE401\backend
+.\venv\Scripts\Activate.ps1
+python -m app.services.telegram_bot
+```
+
+You should see `Application started`.
+
+## Login
+
+- Email: admin@followclaw.demo
+- Password: Admin1234
+
