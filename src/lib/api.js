@@ -1,0 +1,181 @@
+/**
+ * Tiny API helper — keeps fetch boilerplate out of components.
+ *
+ * - Reads the JWT from localStorage, attaches it as Bearer.
+ * - On 401, clears the token and bounces to /login.
+ * - JSON parsed automatically, errors thrown with .status + .detail.
+ */
+
+const API_BASE   = import.meta.env.VITE_API_BASE   || 'http://localhost:8000'
+const WS_BASE    = import.meta.env.VITE_WS_BASE    || 'ws://localhost:8000'
+const TOKEN_KEY  = 'followclaw.access_token'
+const REFRESH_KEY = 'followclaw.refresh_token'
+const USER_KEY   = 'followclaw.user'
+
+// ─────────────────────────────────────────
+// Token storage
+// ─────────────────────────────────────────
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY) || ''
+}
+
+export function setSession({ access_token, refresh_token, user }) {
+  if (access_token)  localStorage.setItem(TOKEN_KEY, access_token)
+  if (refresh_token) localStorage.setItem(REFRESH_KEY, refresh_token)
+  if (user)          localStorage.setItem(USER_KEY, JSON.stringify(user))
+}
+
+export function clearSession() {
+  localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(REFRESH_KEY)
+  localStorage.removeItem(USER_KEY)
+}
+
+export function getCurrentUser() {
+  try {
+    const raw = localStorage.getItem(USER_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+// ─────────────────────────────────────────
+// HTTP wrapper
+// ─────────────────────────────────────────
+
+async function request(path, { method = 'GET', body, signal } = {}) {
+  const headers = { 'Content-Type': 'application/json' }
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal,
+  })
+
+  if (res.status === 401) {
+    clearSession()
+    if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+      window.location.href = '/login'
+    }
+    const err = new Error('Unauthorized')
+    err.status = 401
+    throw err
+  }
+
+  let data = null
+  const text = await res.text()
+  if (text) {
+    try { data = JSON.parse(text) } catch { data = text }
+  }
+
+  if (!res.ok) {
+    const err = new Error(
+      (data && (data.detail || data.message)) || `HTTP ${res.status}`
+    )
+    err.status = res.status
+    err.detail = data
+    throw err
+  }
+
+  return data
+}
+
+// ─────────────────────────────────────────
+// Auth
+// ─────────────────────────────────────────
+
+export async function login(email, password) {
+  const data = await request('/auth/login', {
+    method: 'POST',
+    body: { email, password },
+  })
+  setSession({
+    access_token:  data.tokens?.access_token,
+    refresh_token: data.tokens?.refresh_token,
+    user:          data.user,
+  })
+  return data
+}
+
+export function logout() {
+  clearSession()
+  window.location.href = '/login'
+}
+
+// ─────────────────────────────────────────
+// Conversations
+// ─────────────────────────────────────────
+
+export const api = {
+  listConversations: (params = {}) => {
+    const qs = new URLSearchParams(params).toString()
+    return request(`/conversations${qs ? `?${qs}` : ''}`)
+  },
+  getConversation: (id) => request(`/conversations/${id}`),
+  acknowledge:     (id) => request(`/conversations/${id}/ack`, { method: 'POST' }),
+  summary:         ()   => request('/conversations/summary'),
+  simulate:        (payload) => request('/conversations/simulate', {
+    method: 'POST',
+    body: payload,
+  }),
+}
+
+// ─────────────────────────────────────────
+// WebSocket
+// ─────────────────────────────────────────
+
+/**
+ * Open a WebSocket to /ws/doctor with auto-reconnect.
+ * Returns a function you call to close it permanently.
+ *
+ *   const close = openDoctorSocket({
+ *     onAlert:   (payload) => ...,
+ *     onMessage: (payload) => ...,
+ *     onStatus:  (status)  => ...,   // 'connecting' | 'open' | 'closed'
+ *   })
+ *   // later: close()
+ */
+export function openDoctorSocket({ onAlert, onMessage, onStatus } = {}) {
+  let ws = null
+  let closedByUser = false
+  let reconnectTimer = null
+
+  const connect = () => {
+    onStatus?.('connecting')
+    ws = new WebSocket(`${WS_BASE}/ws/doctor`)
+
+    ws.onopen = () => onStatus?.('open')
+
+    ws.onmessage = (ev) => {
+      let payload = null
+      try { payload = JSON.parse(ev.data) } catch { return }
+      if (!payload?.type) return
+      if (payload.type === 'high_risk_alert') onAlert?.(payload)
+      else if (payload.type === 'new_message') onMessage?.(payload)
+    }
+
+    ws.onclose = () => {
+      onStatus?.('closed')
+      if (closedByUser) return
+      // exponential-ish backoff capped at 5s
+      reconnectTimer = setTimeout(connect, 2000)
+    }
+
+    ws.onerror = () => {
+      // onclose will fire next; nothing to do here
+    }
+  }
+
+  connect()
+
+  return () => {
+    closedByUser = true
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    try { ws?.close() } catch { /* noop */ }
+  }
+}

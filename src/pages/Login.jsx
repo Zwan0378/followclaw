@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { login } from '../lib/api'
 
 function Login() {
   const navigate = useNavigate()
@@ -7,17 +8,33 @@ function Login() {
   // State management
   const [selectedRole, setSelectedRole] = useState('doctor')
   const [showPassword, setShowPassword] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const [email, setEmail]       = useState('admin@followclaw.demo')   // pre-filled demo creds
+  const [password, setPassword] = useState('Admin1234')
   const [remember, setRemember] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError]           = useState('')
 
-  // Submit handler: navigate to the corresponding dashboard based on role
-  const handleSubmit = (e) => {
+  // Real submit handler — calls backend, stores JWT, then navigates
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (selectedRole === 'doctor') {
-      navigate('/doctor-dashboard')
-    } else {
-      navigate('/admin-dashboard')
+    setError('')
+    setSubmitting(true)
+    try {
+      const data = await login(email, password)
+      // The backend returns the role on `data.user.role` — we trust it
+      // over the user's role-card click to ensure server-side role
+      // gating actually maps to the same dashboard.
+      const role = data?.user?.role
+      if (role === 'doctor' || role === 'clinic_admin') {
+        navigate(role === 'doctor' ? '/doctor-dashboard' : '/admin-dashboard')
+      } else {
+        // Fallback to user's selected role if backend gave something unexpected
+        navigate(selectedRole === 'doctor' ? '/doctor-dashboard' : '/admin-dashboard')
+      }
+    } catch (err) {
+      setError(err.detail?.detail || err.message || 'Sign-in failed')
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -176,12 +193,20 @@ function Login() {
                 </label>
               </div>
 
+              {/* Error banner */}
+              {error && (
+                <div className="text-body-sm text-risk-high bg-risk-high-soft px-3 py-2 rounded-lg">
+                  {error}
+                </div>
+              )}
+
               {/* Submit button */}
               <button
                 type="submit"
-                className="w-full h-[42px] bg-primary text-on-primary font-h3 text-[15px] rounded-button hover:bg-brand-primary-hover transition-all shadow-md active:scale-[0.98] mt-1"
+                disabled={submitting}
+                className="w-full h-[42px] bg-primary text-on-primary font-h3 text-[15px] rounded-button hover:bg-brand-primary-hover transition-all shadow-md active:scale-[0.98] mt-1 disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Sign in
+                {submitting ? 'Signing in…' : 'Sign in'}
               </button>
             </form>
 
