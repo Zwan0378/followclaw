@@ -1,1 +1,8 @@
 .env
+pyvenv.cfg
+
+
+
+/Lib
+/Scripts
+/include
