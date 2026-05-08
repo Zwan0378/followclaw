@@ -1,12 +1,14 @@
 """
-WebSocket connection manager for real-time doctor dashboard updates.
+WebSocket connection manager — cross-cutting infrastructure.
 
-A single in-memory registry of connected dashboards. When the bot
-processes a patient message and a high-risk classification fires, it
-calls broadcast_alert() and every connected doctor screen gets the
-event instantly — no polling required.
+Lives in core/ because WebSockets are a global, reusable component
+used by multiple feature modules (currently: patient triage alerts).
 
-This is module-global on purpose. Single-process deployment for MVP.
+A single in-memory registry of connected clients. When a feature
+needs to push a real-time event to all subscribers, it calls
+manager.broadcast(payload).
+
+Module-level singleton on purpose. Single-process deployment for MVP.
 For multi-worker production we'd swap this for Redis pub/sub.
 """
 

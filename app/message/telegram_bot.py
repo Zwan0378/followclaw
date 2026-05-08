@@ -1,9 +1,14 @@
 """
 Telegram bot — runs as a long-poll process.
 
+NOTE: Teammate's structure.md doesn't list message/telegram_bot.py,
+but the bot is a long-running independent process (not a FastAPI route),
+so it needs its own entry point. The message domain is the right home
+for it because every Telegram message becomes a Message + Conversation.
+
 Run it as a separate process from FastAPI:
 
-    python -m app.services.telegram_bot
+    python -m app.message.telegram_bot
 
 Why separate? python-telegram-bot's polling loop owns the asyncio
 event loop. Co-running it inside FastAPI's lifespan works but couples
@@ -13,10 +18,6 @@ FastAPI in one terminal, the bot in another.
 Both processes share the same Postgres DB, so all messages, risk
 assessments, and WS broadcasts flow through correctly. The bot
 publishes WS events through the same in-process manager singleton.
-
-NOTE: That last point matters — if you ever scale to multiple workers
-behind a load balancer, you'll need a shared message bus (Redis pub/sub)
-for the WS broadcasts. For one-laptop demo, single process is fine.
 """
 
 import asyncio
@@ -31,7 +32,7 @@ from telegram.ext import (
 
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.services.triage import handle_inbound_message
+from app.message.services import handle_inbound_message
 
 
 logging.basicConfig(
@@ -128,8 +129,7 @@ def build_app() -> Application:
 def main() -> None:
     log.info("Starting Followclaw Telegram bot…")
     app = build_app()
-    # run_polling blocks until Ctrl+C. It manages its own event loop,
-    # so we don't need asyncio.run() here.
+    # run_polling blocks until Ctrl+C. It manages its own event loop.
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 

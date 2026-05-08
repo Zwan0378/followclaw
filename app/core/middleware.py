@@ -7,11 +7,6 @@ from jose import JWTError
 from app.core.security import decode_token, ACCESS_TOKEN_TYPE
 
 
-# ─────────────────────────────────────────
-# Routes that skip token validation
-# ─────────────────────────────────────────
-
-# Exact path matches — no token needed
 PUBLIC_PATHS: set[str] = {
     "/",
     "/health",
@@ -22,15 +17,12 @@ PUBLIC_PATHS: set[str] = {
     "/openapi.json",
 }
 
-# Prefix matches — any path starting with these is public
 PUBLIC_PREFIXES: tuple[str, ...] = (
     "/docs",
     "/redoc",
     "/openapi",
     "/static",
-    "/ws",          # ← WebSocket endpoints don't go through HTTP middleware,
-                    #   but listing this here is documentation-as-code: it
-                    #   reminds future devs that /ws/* is intentionally open.
+    "/ws",
 )
 
 
@@ -40,27 +32,16 @@ def _is_public(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES)
 
 
-# ─────────────────────────────────────────
-# Middleware
-# ─────────────────────────────────────────
-
 class AuthMiddleware(BaseHTTPMiddleware):
-    """
-    Request-level JWT guard.
-
-    Responsibilities:
-      1. Skip public routes entirely.
-      2. Reject requests with no Authorization header on protected routes.
-      3. Reject requests with an invalid / expired token.
-      4. Inject decoded token claims into request.state so route handlers
-         and dependencies can read them without re-decoding.
-    """
 
     def __init__(self, app: ASGIApp):
         super().__init__(app)
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path
+
+        if request.method == "OPTIONS":
+            return await call_next(request)
 
         if _is_public(path):
             return await call_next(request)

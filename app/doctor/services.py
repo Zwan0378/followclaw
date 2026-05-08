@@ -1,39 +1,42 @@
-from datetime import datetime, timezone
+"""
+Doctor (staff) authentication and user-management business logic.
+
+Domain logic for: login, token refresh, create user, fetch profile,
+seed default admin. Callable from routes.py without depending on
+FastAPI primitives — keeps services unit-testable in isolation.
+"""
+
 from typing import Optional
 from sqlalchemy.orm import Session
 from jose import JWTError
 
-from app.models.user import User, UserRole
-from app.schemas.user import UserCreate
-from app.schemas.auth import TokenResponse, TokenPayload
+from app.doctor.models   import User, UserRole
+from app.doctor.schemas  import UserCreate, TokenResponse
 from app.core.security import (
     hash_password,
     verify_password,
     create_access_token,
     create_refresh_token,
     decode_token,
-    extract_user_id,
-    extract_role,
     REFRESH_TOKEN_TYPE,
 )
 from app.core.config import settings
+from app.core.exceptions import AppError
 
 
 # ─────────────────────────────────────────
-# Exceptions
+# Domain exception
 # ─────────────────────────────────────────
 
-class AuthError(Exception):
+class AuthError(AppError):
     """
-    Raised by auth_service for all auth failures.
-    Route handlers catch this and convert it to HTTP 401/403.
-    Keeping it as a domain exception (not an HTTPException) means
-    services stay free of FastAPI imports — testable in isolation.
+    Raised by this service for all auth failures.
+    Inherits from AppError so the global handler in core/exceptions.py
+    can convert it to a JSON response, but routes still catch it
+    explicitly today for fine-grained control.
     """
     def __init__(self, message: str, status_code: int = 401):
-        self.message = message
-        self.status_code = status_code
-        super().__init__(message)
+        super().__init__(message, status_code=status_code)
 
 
 # ─────────────────────────────────────────
@@ -53,7 +56,6 @@ def _get_user_by_email(db: Session, email: str) -> Optional[User]:
 
 
 def _get_user_by_id(db: Session, user_id: str) -> Optional[User]:
-    """UUID lookup. Returns None if not found or soft-deleted."""
     return (
         db.query(User)
         .filter(
@@ -65,11 +67,7 @@ def _get_user_by_id(db: Session, user_id: str) -> Optional[User]:
 
 
 def _build_token_response(user: User) -> TokenResponse:
-    """
-    Build the full TokenResponse for a user.
-    Single place where tokens are created — if we change token
-    structure later, only this function changes.
-    """
+    """Single place where tokens are created."""
     access  = create_access_token(str(user.id), user.role.value)
     refresh = create_refresh_token(str(user.id))
     return TokenResponse(
@@ -85,26 +83,15 @@ def _build_token_response(user: User) -> TokenResponse:
 
 def login(db: Session, email: str, password: str) -> TokenResponse:
     """
-    Authenticate a user by email + password.
-
-    Raises AuthError if:
-      - email not found
-      - password incorrect
-      - account inactive or soft-deleted
-
-    Returns TokenResponse on success.
-
-    Security note: we return the same error message for "not found"
-    and "wrong password" to prevent user enumeration attacks.
+    Authenticate a user. Identical error for "not found" vs "wrong password"
+    to prevent user enumeration. Always run verify_password to keep
+    response time constant.
     """
     user = _get_user_by_email(db, email)
 
-    # Deliberately identical error for not-found vs wrong-password
     invalid_msg = "Invalid email or password"
 
     if not user:
-        # Still call verify_password with a dummy hash to keep
-        # response time consistent — prevents timing-based enumeration
         verify_password(password, "$2b$12$dummyhashfordummychecksonly.........")
         raise AuthError(invalid_msg)
 
@@ -118,17 +105,7 @@ def login(db: Session, email: str, password: str) -> TokenResponse:
 
 
 def refresh_tokens(db: Session, refresh_token: str) -> TokenResponse:
-    """
-    Issue a new access + refresh token pair from a valid refresh token.
-
-    Raises AuthError if:
-      - token is invalid or expired
-      - token type is not "refresh"
-      - user no longer exists or is inactive
-
-    Always fetches fresh user data from DB so role changes
-    take effect on next refresh.
-    """
+    """Issue a new access + refresh token pair from a valid refresh token."""
     try:
         payload = decode_token(refresh_token)
     except JWTError:
@@ -152,15 +129,7 @@ def refresh_tokens(db: Session, refresh_token: str) -> TokenResponse:
 
 
 def create_user(db: Session, payload: UserCreate, created_by: User) -> User:
-    """
-    Create a new user. Only clinic_admin can call this.
-
-    Raises AuthError if:
-      - caller is not clinic_admin
-      - email already exists
-
-    Returns the newly created User ORM object.
-    """
+    """Create a new user. Only clinic_admin can call this."""
     if created_by.role != UserRole.clinic_admin:
         raise AuthError(
             "Only clinic admins can create users",
@@ -186,19 +155,13 @@ def create_user(db: Session, payload: UserCreate, created_by: User) -> User:
 
     db.add(user)
     db.commit()
-    db.refresh(user)  # reload from DB to get generated id, timestamps
+    db.refresh(user)
 
     return user
 
 
 def get_me(db: Session, user_id: str) -> User:
-    """
-    Fetch the currently authenticated user's profile.
-    Used by GET /auth/me.
-
-    Raises AuthError if user not found (shouldn't happen if
-    token is valid, but guards against deleted-after-login edge case).
-    """
+    """Fetch the currently authenticated user's profile."""
     user = _get_user_by_id(db, user_id)
     if not user:
         raise AuthError("User not found", status_code=404)
@@ -212,8 +175,7 @@ def get_me(db: Session, user_id: str) -> User:
 def seed_admin_user(db: Session) -> User:
     """
     Creates a default clinic_admin if none exists.
-    Called once on app startup in local ENV only.
-    Safe to call multiple times — idempotent.
+    Idempotent — safe to call multiple times.
     """
     existing = _get_user_by_email(db, "admin@followclaw.demo")
     if existing:

@@ -1,43 +1,24 @@
-"""
-The triage pipeline — what happens when a patient sends a message.
-
-Called from two places:
-  - app/services/telegram_bot.py        (real Telegram messages)
-  - app/api/conversations.py /simulate  (debug/demo endpoint)
-
-Steps for every inbound message:
-  1. Find or create the Patient (by Telegram chat_id).
-  2. Find or create the active Conversation for that patient.
-  3. Persist the inbound Message row.
-  4. Call AI for the patient-facing reply.
-  5. Persist the outbound Message row.
-  6. Re-assess risk over the whole conversation.
-  7. Update Conversation.current_risk + risk_reason.
-  8. If risk just transitioned to HIGH, broadcast a WebSocket alert.
-  9. Always broadcast a 'new_message' WS event so dashboards refresh.
-
-The function returns the AI reply text so callers can ship it to
-Telegram (or echo it back via REST).
-"""
-
 import logging
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
-from app.models.conversation import (
-    Patient, Conversation, Message,
+from app.doctor.models import User  # noqa: F401
+
+from app.patient.models  import Patient
+from app.patient.schemas import PatientOut
+from app.message.models  import (
+    Conversation, Message,
     MessageDirection, RiskLevel, ConversationStatus,
 )
-from app.services import ai_service
-from app.services.ws_manager import manager
-from app.schemas.conversation import (
-    ConversationListItem, MessageOut, PatientOut,
+from app.message.schemas import (
+    ConversationListItem, MessageOut,
     WSAlertPayload, WSMessagePayload,
 )
+from app.services import ai_service
+from app.core.websocket import manager
 
 
 log = logging.getLogger(__name__)
-
 
 # ─────────────────────────────────────────
 # Public entry point
@@ -101,9 +82,8 @@ async def handle_inbound_message(
     conversation.risk_reason  = risk_result["reason"]
     conversation.last_assessed_at = datetime.now(timezone.utc)
 
-    # If risk dropped from high, leave is_acknowledged untouched.
-    # If risk just became high (and wasn't before), reset acknowledgement
-    # so the doctor sees a fresh alert.
+    # If risk just became HIGH (transition), reset acknowledgement so
+    # the doctor sees a fresh alert.
     if new_risk == RiskLevel.high and old_risk != RiskLevel.high:
         conversation.is_acknowledged = False
 
@@ -197,7 +177,6 @@ async def _broadcast_events(
     old_risk: RiskLevel,
 ) -> None:
     """Push WS events to all connected doctor dashboards."""
-    # Build the list-item view once — used by both events
     list_item = ConversationListItem(
         id=conversation.id,
         patient=PatientOut.model_validate(conversation.patient),
@@ -220,8 +199,7 @@ async def _broadcast_events(
         ).model_dump(mode="json")
     )
 
-    # High-risk alert: fired ONLY on transition into HIGH (no spam on
-    # repeated high-risk messages within the same conversation).
+    # High-risk alert: fired ONLY on transition into HIGH
     if conversation.current_risk == RiskLevel.high and old_risk != RiskLevel.high:
         await manager.broadcast(
             WSAlertPayload(conversation=list_item).model_dump(mode="json")

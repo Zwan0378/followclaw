@@ -1,14 +1,28 @@
+"""
+Doctor (staff) routes — /auth/*
+
+URLs unchanged from before the refactor — frontend doesn't change.
+"""
+
 from fastapi import APIRouter, HTTPException, status
+
 from app.core.deps import DbSession, AnyUser, AdminUser
-from app.schemas.auth import LoginRequest, RefreshRequest, TokenResponse
-from app.schemas.user import UserCreate, UserOut, UserWithToken
-from app.services.auth_service import (
+from app.doctor.schemas import (
+    LoginRequest,
+    RefreshRequest,
+    TokenResponse,
+    UserCreate,
+    UserOut,
+    UserWithToken,
+)
+from app.doctor.services import (
     login,
     refresh_tokens,
     create_user,
     get_me,
     AuthError,
 )
+
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -18,10 +32,7 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 # ─────────────────────────────────────────
 
 def _handle_auth_error(e: AuthError) -> None:
-    """
-    Convert domain AuthError → HTTP response.
-    Single place so every route gets consistent error shape.
-    """
+    """Convert domain AuthError → HTTP response."""
     raise HTTPException(status_code=e.status_code, detail=e.message)
 
 
@@ -37,12 +48,7 @@ def _handle_auth_error(e: AuthError) -> None:
 )
 def login_route(body: LoginRequest, db: DbSession):
     """
-    Authenticates a user and returns:
-    - Full user profile
-    - Access token  (short-lived, send as Bearer on every request)
-    - Refresh token (long-lived, use only on /auth/refresh)
-
-    Returns 401 for invalid credentials, 403 for deactivated accounts.
+    Authenticates a user and returns full profile + access/refresh tokens.
     """
     try:
         tokens = login(db, body.email, body.password)
@@ -59,12 +65,6 @@ def login_route(body: LoginRequest, db: DbSession):
     status_code=status.HTTP_200_OK,
 )
 def refresh_route(body: RefreshRequest, db: DbSession):
-    """
-    Accepts a valid refresh token and returns a fresh access + refresh
-    token pair. The old refresh token is consumed — store the new one.
-
-    Returns 401 if the refresh token is invalid or expired.
-    """
     try:
         return refresh_tokens(db, body.refresh_token)
     except AuthError as e:
@@ -82,11 +82,6 @@ def refresh_route(body: RefreshRequest, db: DbSession):
     status_code=status.HTTP_200_OK,
 )
 def me_route(current_user: AnyUser):
-    """
-    Returns the profile of the currently authenticated user.
-    Useful for the frontend to populate the nav bar / settings page.
-    No DB call needed — user is already loaded by get_current_user dep.
-    """
     return UserOut.model_validate(current_user)
 
 
@@ -105,10 +100,6 @@ def create_user_route(
     db: DbSession,
     current_user: AdminUser,
 ):
-    """
-    Creates a new clinic user. Only clinic_admin can call this.
-    Returns 403 if caller is not admin, 409 if email already exists.
-    """
     try:
         user = create_user(db, UserCreate(**body.model_dump()), current_user)
         return UserOut.model_validate(user)
@@ -127,10 +118,6 @@ def create_full_user_route(
     db: DbSession,
     current_user: AdminUser,
 ):
-    """
-    Creates a new user with role + phone.
-    Use this over /users when you need to set role or phone at creation.
-    """
     try:
         user = create_user(db, body, current_user)
         return UserOut.model_validate(user)

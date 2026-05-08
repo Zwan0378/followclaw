@@ -1,41 +1,45 @@
 """
-REST API for the doctor dashboard.
+Message-domain routes.
 
-Endpoints:
-  GET   /conversations               — list, filterable by risk
-  GET   /conversations/{id}          — full detail incl. messages
-  POST  /conversations/{id}/ack      — mark a high-risk alert as seen
-  GET   /conversations/summary       — KPI numbers for the dashboard
-  POST  /conversations/simulate      — debug: inject a fake patient message
-                                       (lets you demo without Telegram)
+Exposes:
+  /conversations/*       — REST API for the doctor dashboard
+  /ws/doctor             — WebSocket for real-time alerts
 
-All endpoints require authentication except where the auth middleware's
-public-list says otherwise. The doctor dashboard sends its JWT.
+Even though teammate's structure.md only lists routes.py for the
+message module, both the conversation HTTP API and the WebSocket
+endpoint live here because they all return message-domain data.
+
+URLs are unchanged from before the refactor — frontend doesn't change.
 """
 
-from fastapi import APIRouter, HTTPException, Query, Path
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy import func
 from typing import Optional, List
 from uuid import UUID
+import logging
 
 from app.core.deps import DbSession, DoctorUser
-from app.models.conversation import (
-    Patient, Conversation, Message, RiskLevel, ConversationStatus,
-    MessageDirection,
-)
-from app.schemas.conversation import (
-    ConversationListItem, ConversationDetail, MessageOut, PatientOut,
-    DashboardSummary,
-)
-from app.services.triage import handle_inbound_message
+from app.core.websocket import manager
 
+from app.patient.models import Patient
+from app.patient.schemas import PatientOut
+from app.message.models import Conversation, RiskLevel, ConversationStatus
+from app.message.schemas import (
+    ConversationListItem, ConversationDetail, DashboardSummary,
+    MessageOut, SimulateRequest,
+)
+from app.message.services import handle_inbound_message
+
+
+log = logging.getLogger(__name__)
+
+
+# ═════════════════════════════════════════════════════════════════
+# REST router — /conversations/*
+# ═════════════════════════════════════════════════════════════════
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
-
-# ─────────────────────────────────────────
-# List + summary
-# ─────────────────────────────────────────
 
 @router.get("", response_model=List[ConversationListItem])
 def list_conversations(
@@ -46,10 +50,7 @@ def list_conversations(
     only_unack:     bool = Query(default=False, description="Only unacknowledged"),
     limit:          int  = Query(default=50, ge=1, le=200),
 ):
-    """
-    List conversations newest first. Designed for the dashboard's
-    'Needs Attention' panel and the full patient list view.
-    """
+    """List conversations newest first. Designed for the dashboard."""
     q = db.query(Conversation)
 
     if risk is not None:
@@ -66,9 +67,6 @@ def list_conversations(
 
     rows = q.all()
 
-    # Build response items — include message_count via len(conversation.messages)
-    # which triggers a lazy load. Acceptable for MVP scale; for production
-    # we'd add a counter column or use a subquery.
     return [
         ConversationListItem(
             id=c.id,
@@ -101,7 +99,6 @@ def dashboard_summary(
     )
     active_count = active_conv_q.count()
 
-    # Risk breakdown over ACTIVE conversations
     by_risk = dict(
         db.query(Conversation.current_risk, func.count(Conversation.id))
         .filter(Conversation.status == ConversationStatus.active)
@@ -131,10 +128,6 @@ def dashboard_summary(
         unacknowledged_high_risk=int(unack_high),
     )
 
-
-# ─────────────────────────────────────────
-# Detail + acknowledge
-# ─────────────────────────────────────────
 
 @router.get("/{conversation_id}", response_model=ConversationDetail)
 def conversation_detail(
@@ -193,15 +186,6 @@ def acknowledge(
 # Demo helper — inject a message without Telegram
 # ─────────────────────────────────────────
 
-from pydantic import BaseModel
-
-class SimulateRequest(BaseModel):
-    chat_id:   int
-    full_name: str = "Demo Patient"
-    username:  Optional[str] = None
-    text:      str
-
-
 @router.post("/simulate", response_model=ConversationDetail)
 async def simulate_inbound(
     body: SimulateRequest,
@@ -244,3 +228,35 @@ async def simulate_inbound(
         created_at=conv.created_at,
         messages=[MessageOut.model_validate(m) for m in conv.messages],
     )
+
+
+# ═════════════════════════════════════════════════════════════════
+# WebSocket router — /ws/doctor
+# ═════════════════════════════════════════════════════════════════
+
+ws_router = APIRouter(tags=["websocket"])
+
+
+@ws_router.websocket("/ws/doctor")
+async def doctor_socket(ws: WebSocket) -> None:
+    """
+    Real-time event stream for doctor dashboards.
+
+    Server pushes:
+      - {"type": "high_risk_alert", "conversation": {...}}
+      - {"type": "new_message",     "conversation_id": "...", ...}
+
+    For MVP this endpoint is OPEN — no token required. Trade-off:
+    anyone on localhost can subscribe. For production, validate a JWT
+    from the query string before accepting.
+    """
+    await manager.connect(ws)
+    try:
+        while True:
+            msg = await ws.receive_text()
+            log.debug("WS recv (ignored): %s", msg[:80])
+    except WebSocketDisconnect:
+        manager.disconnect(ws)
+    except Exception as e:
+        log.warning("WS error: %s", e)
+        manager.disconnect(ws)

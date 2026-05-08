@@ -29,7 +29,6 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
 
     # Default model — Sonnet is plenty for triage classification.
-    # Override in .env if you want Haiku (cheaper) or Opus (smartest).
     ANTHROPIC_MODEL_REPLY: str  = "claude-sonnet-4-5"
     ANTHROPIC_MODEL_RISK:  str  = "claude-sonnet-4-5"
 

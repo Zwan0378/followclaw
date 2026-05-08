@@ -1,23 +1,4 @@
-"""
-AI service — two completely separate concerns:
 
-  1. generate_patient_reply(history) → str
-     The patient-facing voice. Empathetic, brief, never diagnostic.
-
-  2. assess_risk(history) → {"level": ..., "reason": ...}
-     The clinical-facing voice. Cold, structured, JSON output.
-
-We deliberately use TWO separate API calls instead of one combined prompt.
-Reasons:
-  - Different temperature + max_tokens budgets per task
-  - Risk classifier never bleeds into patient reply (and vice versa)
-  - We can swap models independently (cheap model for replies, smart
-    model for risk) once cost matters
-
-Both functions are sync wrappers around the official Anthropic SDK.
-We catch exceptions and return safe fallbacks so the bot never crashes
-on a transient API failure.
-"""
 
 import json
 import logging
@@ -26,25 +7,25 @@ from typing import Iterable
 from anthropic import Anthropic, APIError
 
 from app.core.config import settings
-from app.models.conversation import Message, MessageDirection, RiskLevel
+from app.message.models import Message, MessageDirection, RiskLevel
 
 
 log = logging.getLogger(__name__)
 
 # Single client instance — connection pooling lives inside the SDK.
-# Lazily constructed so the module imports cleanly even if the API key
-# isn't set yet (useful in tests).
 _client: Anthropic | None = None
 
 
-def _get_client() -> Anthropic:
+def _get_client() -> Anthropic | None:
+    """
+    Returns the Anthropic client, lazily constructed.
+    Returns None when no API key is configured — callers should treat
+    this as 'AI offline' and use a fallback path.
+    """
     global _client
     if _client is None:
         if not settings.ANTHROPIC_API_KEY:
-            raise RuntimeError(
-                "ANTHROPIC_API_KEY is not set. "
-                "Add it to backend/.env before calling the AI service."
-            )
+            return None
         _client = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
     return _client
 
@@ -108,8 +89,7 @@ no markdown fences. Schema:
 def _to_anthropic_messages(history: Iterable[Message]) -> list[dict]:
     """
     Convert our DB Message rows into the role/content shape Anthropic
-    expects. Inbound (patient → us) becomes "user", outbound (AI → patient)
-    becomes "assistant".
+    expects.
 
     Anthropic's API requires messages to alternate strictly user/assistant
     and start with user. We collapse consecutive same-role messages into
@@ -123,7 +103,6 @@ def _to_anthropic_messages(history: Iterable[Message]) -> list[dict]:
         for m in history
     ]
 
-    # Collapse consecutive same-role messages
     collapsed: list[dict] = []
     for msg in raw:
         if collapsed and collapsed[-1]["role"] == msg["role"]:
@@ -131,9 +110,6 @@ def _to_anthropic_messages(history: Iterable[Message]) -> list[dict]:
         else:
             collapsed.append(msg)
 
-    # The very first message MUST be from the user. If history starts
-    # with assistant (shouldn't happen in our flow, but guard anyway),
-    # drop the leading assistant turn.
     while collapsed and collapsed[0]["role"] != "user":
         collapsed.pop(0)
 
@@ -147,26 +123,27 @@ def _to_anthropic_messages(history: Iterable[Message]) -> list[dict]:
 def generate_patient_reply(history: list[Message]) -> str:
     """
     Generate the AI's next reply to the patient.
-    history  — chronological list of Message rows for this conversation
-               (inbound + outbound), oldest first. Should END on an
-               inbound message (the one we're replying to).
-    Returns plain text, ready to send via Telegram.
-    On API failure, returns a safe generic acknowledgement so the bot
-    doesn't go silent.
+    Falls back to a polite static message if the AI is offline.
     """
     messages = _to_anthropic_messages(history)
     if not messages:
         return "Hi — I'm here to help with your follow-up. How are you feeling today?"
 
+    client = _get_client()
+    if client is None:
+        return (
+            "Thanks for your message! Our AI is in maintenance mode right now. "
+            "A member of your care team will follow up with you shortly."
+        )
+
     try:
-        resp = _get_client().messages.create(
+        resp = client.messages.create(
             model=settings.ANTHROPIC_MODEL_REPLY,
             max_tokens=300,
             system=PATIENT_REPLY_SYSTEM,
             messages=messages,
-            temperature=0.4,   # warmer than risk classifier, but not chatty
+            temperature=0.4,
         )
-        # Extract text from the first content block
         for block in resp.content:
             if getattr(block, "type", None) == "text":
                 return block.text.strip()
@@ -183,22 +160,23 @@ def assess_risk(history: list[Message]) -> dict:
     """
     Classify the conversation's current risk.
     Returns a dict: {"level": RiskLevel, "reason": str}
-
-    On any parsing or API failure, returns:
-      {"level": RiskLevel.unknown, "reason": "Risk assessment unavailable"}
-    so the caller can keep going.
+    Returns 'unknown' when the AI is offline.
     """
     messages = _to_anthropic_messages(history)
     if not messages:
         return {"level": RiskLevel.unknown, "reason": "No patient input yet."}
 
+    client = _get_client()
+    if client is None:
+        return {"level": RiskLevel.unknown, "reason": "AI risk assessment is offline"}
+
     try:
-        resp = _get_client().messages.create(
+        resp = client.messages.create(
             model=settings.ANTHROPIC_MODEL_RISK,
             max_tokens=200,
             system=RISK_CLASSIFIER_SYSTEM,
             messages=messages,
-            temperature=0,   # deterministic: same input → same classification
+            temperature=0,
         )
         raw = ""
         for block in resp.content:
@@ -222,10 +200,8 @@ def _parse_risk_json(raw: str) -> dict:
         return {"level": RiskLevel.unknown, "reason": "Empty response from classifier"}
 
     cleaned = raw.strip()
-    # Strip markdown code fences if the model added them despite instructions
     if cleaned.startswith("```"):
         cleaned = cleaned.strip("`")
-        # remove leading "json\n" if present
         if cleaned.lower().startswith("json"):
             cleaned = cleaned[4:].strip()
 
@@ -234,7 +210,6 @@ def _parse_risk_json(raw: str) -> dict:
         level_str = str(parsed.get("level", "unknown")).lower().strip()
         reason    = str(parsed.get("reason", "")).strip() or "No reason provided"
 
-        # Coerce to enum, default to unknown if model returned an unexpected value
         try:
             level = RiskLevel(level_str)
         except ValueError:

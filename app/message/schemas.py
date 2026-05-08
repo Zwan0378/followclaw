@@ -1,7 +1,9 @@
 """
-Pydantic schemas for the doctor dashboard API.
-Mirrors the SQLAlchemy models in app/models/conversation.py but with
-HTTP-safe types (str, datetime, no relationships).
+Schemas for the doctor dashboard API and WebSocket events.
+
+NOTE: Teammate's structure.md doesn't list message/schemas.py, but our
+implementation needs distinct request/response shapes for the dashboard.
+Without this file the routes can't return typed data.
 """
 
 from pydantic import BaseModel, Field
@@ -9,26 +11,12 @@ from datetime import datetime
 from uuid import UUID
 from typing import List, Optional
 
-from app.models.conversation import RiskLevel, MessageDirection, ConversationStatus
+from app.message.models import RiskLevel, ConversationStatus, MessageDirection
+from app.patient.schemas import PatientOut
 
 
 # ─────────────────────────────────────────
-# Patient
-# ─────────────────────────────────────────
-
-class PatientOut(BaseModel):
-    id: UUID
-    telegram_chat_id: int
-    telegram_username: Optional[str]
-    full_name: str
-    phone: Optional[str]
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
-
-
-# ─────────────────────────────────────────
-# Message
+# Single message
 # ─────────────────────────────────────────
 
 class MessageOut(BaseModel):
@@ -42,7 +30,7 @@ class MessageOut(BaseModel):
 
 
 # ─────────────────────────────────────────
-# Conversation
+# Conversation list / detail
 # ─────────────────────────────────────────
 
 class ConversationListItem(BaseModel):
@@ -101,20 +89,26 @@ class DashboardSummary(BaseModel):
 # ─────────────────────────────────────────
 
 class WSAlertPayload(BaseModel):
-    """
-    Sent to all connected doctor clients when a conversation's risk
-    transitions to HIGH (or when a new HIGH conversation is created).
-    """
+    """Pushed when a conversation transitions to HIGH risk."""
     type: str = Field(default="high_risk_alert")
     conversation: ConversationListItem
 
 
 class WSMessagePayload(BaseModel):
-    """
-    Sent on every new message (inbound or outbound) so dashboards stay
-    in sync without polling. UI can use this for in-place updates.
-    """
+    """Pushed on every new message so dashboards stay in sync."""
     type: str = Field(default="new_message")
     conversation_id: UUID
     message: MessageOut
     current_risk: RiskLevel
+
+
+# ─────────────────────────────────────────
+# Demo helper
+# ─────────────────────────────────────────
+
+class SimulateRequest(BaseModel):
+    """Body for POST /conversations/simulate (demo helper)."""
+    chat_id:   int
+    full_name: str = "Demo Patient"
+    username:  Optional[str] = None
+    text:      str
