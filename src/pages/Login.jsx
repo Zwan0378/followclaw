@@ -21,16 +21,11 @@ function Login() {
     setSubmitting(true)
     try {
       const data = await login(email, password)
-      // The backend returns the role on `data.user.role` — we trust it
-      // over the user's role-card click to ensure server-side role
-      // gating actually maps to the same dashboard.
-      const role = data?.user?.role
-      if (role === 'doctor' || role === 'clinic_admin') {
-        navigate(role === 'doctor' ? '/doctor-dashboard' : '/admin-dashboard')
-      } else {
-        // Fallback to user's selected role if backend gave something unexpected
-        navigate(selectedRole === 'doctor' ? '/doctor-dashboard' : '/admin-dashboard')
-      }
+      // Multi-role support: a user can hold both clinic_admin and doctor.
+      // The role-card the user picked on this screen tells us which
+      // "hat" they want to wear in this session — we honour that choice.
+      // Backend permissions still gate API calls by the user's actual roles.
+      navigate(selectedRole === 'doctor' ? '/doctor-dashboard' : '/admin-dashboard')
     } catch (err) {
       setError(err.detail?.detail || err.message || 'Sign-in failed')
     } finally {
