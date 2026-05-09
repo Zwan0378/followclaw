@@ -12,30 +12,35 @@ FastAPI service for AI-assisted post-discharge patient triage via Telegram. Pati
 | Database | **PostgreSQL 16/17** | Native ENUM and ARRAY types power the multi-role user model |
 | ORM | **SQLAlchemy 2.0** (sync) | Mature, well-documented, simpler than async for the MVP scale |
 | Auth | **JWT (python-jose)** + **bcrypt** | Stateless access/refresh tokens, industry-standard hashing |
-| AI | **Anthropic Claude** (`claude-sonnet-4-5`) | Used twice per inbound message: one call for the patient reply, one for risk classification |
+| AI | **Anthropic Claude** (`claude-sonnet-4-5 or Chatgpt`) | Used twice per inbound message: one call for the patient reply, one for risk classification |
 | Messaging | **python-telegram-bot 22** | Long-poll bot, no public ngrok required for dev |
 | Real-time | **WebSockets** (FastAPI native) | Push high-risk alerts and new messages to the doctor dashboard with no polling |
 | Validation | **Pydantic 2** | Request/response schemas, strict typing |
 | Server | **Uvicorn** | ASGI runner with auto-reload for dev |
 
 ### Architecture
-Patient (Telegram)
-↓ message
+
+```
+Patient (Telegram or ...)
+   |
 Telegram bot process (long-poll)
-↓
+   |
 Triage pipeline  (app/message/services.py)
-├─ Find/create Patient (by telegram_chat_id)
-├─ Find/create active Conversation
-├─ Save inbound Message
-├─ Claude call #1 → patient reply
-├─ Save outbound Message
-├─ Claude call #2 → risk classification (low/medium/high/unknown)
-├─ Update Conversation.current_risk
-└─ WebSocket broadcast → all connected doctor dashboards
+   ├─ Find/create Patient (by telegram_chat_id)
+   ├─ Find/create active Conversation
+   ├─ Save inbound Message
+   ├─ Claude call #1 → patient reply
+   ├─ Save outbound Message
+   ├─ Claude call #2 → risk classification (low/medium/high/unknown)
+   ├─ Update Conversation.current_risk
+   └─ WebSocket broadcast → all connected doctor dashboards
+```
 
 The bot and the FastAPI server run as **two separate processes** sharing the same Postgres database, so messages, risk assessments, and WS broadcasts flow through correctly without coupling the polling loop to FastAPI's event loop.
 
 ### Project structure (feature-module layout)
+
+```
 app/
 ├── main.py              # FastAPI factory, lifespan, mounts feature routers
 ├── core/                # Cross-cutting infrastructure
@@ -72,6 +77,7 @@ app/
 │   └── telegram_bot.py  # Bot polling entry point (run as a separate process)
 │
 └── tests/               # placeholder
+```
 
 ---
 
@@ -85,8 +91,9 @@ Install in this order. Allow ~30 minutes total.
 - Installer defaults are fine. Set the `postgres` superuser password to `postgres` for simplicity (write it down anyway).
 - After install, add `C:\Program Files\PostgreSQL\<version>\bin` to your **User PATH**, then open a fresh PowerShell.
 - Verify:
+
 ```powershell
-  psql --version
+psql --version
 ```
 
 ### 2. Python 3.12 or 3.13
@@ -94,9 +101,11 @@ Install in this order. Allow ~30 minutes total.
 - Download: https://www.python.org/downloads/
 - ⚠️ **Check "Add python.exe to PATH"** on the first installer screen — without this nothing else works.
 - Verify in a new PowerShell:
+
 ```powershell
-  py --version
+py --version
 ```
+
 - If `python --version` is silent and `where.exe python` returns a path under `Microsoft\WindowsApps`, you have the Microsoft Store stub. Use `py` instead of `python` everywhere.
 
 ### 3. Git
@@ -109,18 +118,18 @@ Install in this order. Allow ~30 minutes total.
 
 ### Telegram bot token
 
-Either ask a teammate for the existing token, or create your own:
+Either ask teammate for the existing token, or create your own:
 
 1. Open Telegram, search `@BotFather`
 2. Send `/newbot`
 3. Pick a display name and a username ending in `bot`
 4. BotFather replies with a token like `1234567890:ABCdef...xyz`
 
-Only **one process** at a time should poll with the same token, so coordinate with your team if sharing.
+Only **one process** at a time should poll with the same token, so coordinate with team if sharing.
 
-### Anthropic API key
+### AI API key
 
-Ask the team lead for the shared key (`sk-ant-api03-...`). The bot still runs without one — it falls back to a polite "AI is in maintenance mode" reply, so you can test the rest of the pipeline.
+**AI api key (`sk-ant-api03-...`).** The bot still runs without one — it falls back to a polite "AI is in maintenance mode" reply, so you can test the rest of the pipeline.
 
 ---
 
@@ -189,12 +198,12 @@ DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/followclaw
 
 ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
 
-ANTHROPIC_API_KEY=sk-ant-api03-...      # ask the V
+ANTHROPIC_API_KEY=sk-ant-api03-...
 
 ANTHROPIC_MODEL_REPLY=claude-sonnet-4-5
 ANTHROPIC_MODEL_RISK=claude-sonnet-4-5
 
-TELEGRAM_BOT_TOKEN=1234567890:ABC...    # from @BotFather
+TELEGRAM_BOT_TOKEN=1234567890:ABC...
 ```
 
 ⚠️ Never commit `.env`. It's in `.gitignore`.
@@ -214,10 +223,13 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 You should see:
+
+```
 [DB] Connected to PostgreSQL ✓
 [DB] Tables created ✓
 [Seed] Demo user created → admin@followclaw.demo / Admin1234 (admin + doctor)
 [App] Ready - http://localhost:8000
+```
 
 API docs: http://localhost:8000/docs
 
@@ -232,3 +244,26 @@ python -m app.message.telegram_bot
 You should see `Application started`. Send your bot a message on Telegram to test.
 
 ---
+
+## Demo credentials
+
+Auto-seeded on first startup in local env. **One user holds both roles** so the demo can switch between admin and doctor views from the login screen without changing accounts:
+
+- **Email**: `admin@followclaw.demo`
+- **Password**: `Admin1234`
+- **Roles**: `clinic_admin` + `doctor`
+
+The `roles` column is a Postgres ARRAY of `user_role` enum values, so a single user can hold any combination of roles. New invitations issued from the admin dashboard let you generate codes that grant doctor only, admin only, or both at once.
+
+---
+
+
+## Notes
+
+- The bot only receives messages while running. If the laptop sleeps, messages queue on Telegram's servers and arrive when the bot comes back online.
+- Only **one bot process** at a time can poll with the same token — split tokens or coordinate when sharing.
+- The PostgreSQL service auto-starts on boot, so you don't need to start it manually.
+- Local env auto-creates tables on startup; production would use Alembic migrations (folder reserved, not yet wired up).
+
+
+
