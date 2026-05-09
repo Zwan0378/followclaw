@@ -4,16 +4,6 @@ import { api, openDoctorSocket, getCurrentUser } from '../lib/api'
 
 /**
  * Doctor dashboard.
- *
- * Live demo flow:
- *   1. Mount → fetches /conversations + /summary
- *   2. Opens WebSocket /ws/doctor
- *   3. When a Telegram patient triggers a HIGH risk classification:
- *      - WebSocket pushes 'high_risk_alert'
- *      - We prepend the conversation to the list
- *      - A red banner flashes at the top
- *   4. Doctor clicks a conversation → drawer shows full message history
- *   5. Doctor clicks Acknowledge → POST /ack → conversation moves to 'seen'
  */
 
 // ─────────────────────────────────────────
@@ -183,7 +173,7 @@ function DoctorDashboard() {
   const kpis = [
     {
       label: 'Urgent Alerts',
-      value: String(summary?.unacknowledged_high_risk ?? 0).padStart(2, '0'),
+      value: String(summary?.unacknowledged_high_risk ?? 0),
       valueColor:  'text-risk-high',
       borderColor: 'border-risk-high',
       trendIcon:   'priority_high',

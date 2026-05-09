@@ -6,10 +6,13 @@ function AdminDashboard() {
 
   const isActive = (path) => location.pathname === path
 
-  // Sidebar nav items for admin
+  // Sidebar nav items for admin.
+  // Every clinic_admin sees Invitations — they can issue doctor invites.
+  // The Invitations page itself further gates the "Invite Admin" tab so
+  // only the founding admin sees it.
   const navItems = [
-    { path: '/admin-dashboard', label: 'Overview', icon: 'dashboard' },
-  
+    { path: '/admin-dashboard', label: 'Overview',    icon: 'dashboard' },
+    { path: '/invitations',     label: 'Invitations', icon: 'person_add' },
   ]
 
   // KPI metrics

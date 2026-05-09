@@ -5,6 +5,7 @@ import ForgotPassword from './pages/ForgotPassword.jsx'
 import DoctorDashboard from './pages/DoctorDashboard.jsx'
 import AdminDashboard from './pages/AdminDashboard.jsx'
 import PatientDatabase from './pages/PatientDatabase.jsx'
+import Invitations from './pages/Invitations.jsx'
 
 // Temporary placeholder for pages still in development
 function PlaceholderPage({ title }: { title: string }) {
@@ -28,6 +29,7 @@ function App() {
         <Route path="/doctor-dashboard" element={<DoctorDashboard />} />
         <Route path="/admin-dashboard" element={<AdminDashboard />} />
         <Route path="/patients" element={<PatientDatabase />} />
+        <Route path="/invitations" element={<Invitations />} />
 
         {/* Still in development */}
         <Route path="/doctors" element={<PlaceholderPage title="Doctors Directory" />} />

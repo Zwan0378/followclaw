@@ -1,12 +1,30 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
+function parseRoles(code) {
+  const trimmed = (code || '').trim().toUpperCase()
+  // Match "FC-" then a 2-letter role prefix
+  const match = trimmed.match(/^FC-(DR|AD|DA)/)
+  if (!match) return { doctor: false, admin: false, valid: false }
+  const prefix = match[1]
+  return {
+    doctor: prefix === 'DR' || prefix === 'DA',
+    admin:  prefix === 'AD' || prefix === 'DA',
+    valid:  true,
+  }
+}
+
 function Register() {
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState('doctor')
+  const [inviteCode, setInviteCode] = useState('')
   const [password, setPassword] = useState('')
   const [agreeTerms, setAgreeTerms] = useState(false)
+
+  // Roles are inferred from the invitation code, not picked by the user.
+  // The recipient sees their role grants light up as they type the code,
+  // so they always know what they're about to register as.
+  const roles = parseRoles(inviteCode)
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -14,7 +32,21 @@ function Register() {
       alert('Please agree to the terms first.')
       return
     }
-    alert(`Account created!\nName: ${fullName}\nEmail: ${email}\nRole: ${role}`)
+    if (!inviteCode.trim()) {
+      alert('Registration requires an invitation code from your clinic admin.')
+      return
+    }
+    if (!roles.valid) {
+      alert('That invitation code is not recognised. Please double-check with your clinic admin.')
+      return
+    }
+    const grantedRoleList = [
+      roles.doctor && 'doctor',
+      roles.admin  && 'admin',
+    ].filter(Boolean).join(' + ')
+    alert(
+      `Account created!\nName: ${fullName}\nEmail: ${email}\nGranted roles: ${grantedRoleList}\nInvitation Code: ${inviteCode}`
+    )
   }
 
   return (
@@ -29,7 +61,7 @@ function Register() {
         <div className="w-full max-w-[560px] bg-bg-surface shadow-lg rounded-xl overflow-hidden border border-border-subtle p-space-6 md:p-space-8">
           <div className="text-center mb-space-8">
             <h1 className="font-display-sm text-display-sm text-primary mb-space-2">Join the Clinical Network</h1>
-            <p className="font-body text-ink-secondary">Create your secure professional identity to begin.</p>
+            <p className="font-body text-ink-secondary">Enter the invitation code your clinic admin gave you.</p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-space-5">
@@ -51,7 +83,7 @@ function Register() {
             {/* Email */}
             <div className="space-y-space-1">
               <label className="font-label text-label text-ink-muted uppercase tracking-wider" htmlFor="email">
-                Hospital/Facility Email
+                Professional Email
               </label>
               <input
                 id="email"
@@ -63,49 +95,55 @@ function Register() {
               />
             </div>
 
-            {/* Role selection */}
+            {/* Invitation code — this is the source of truth for roles */}
             <div className="space-y-space-1">
-              <label className="font-label text-label text-ink-muted uppercase tracking-wider">Professional Role</label>
-              <div className="grid grid-cols-2 gap-space-3">
-                <label className="cursor-pointer">
-                  <input
-                    type="radio"
-                    name="role"
-                    value="doctor"
-                    checked={role === 'doctor'}
-                    onChange={() => setRole('doctor')}
-                    className="hidden"
-                  />
-                  <div className={`flex items-center justify-center gap-space-2 h-12 rounded-xl bg-surface-container-low border-2 transition-all ${
-                    role === 'doctor' ? 'border-primary bg-brand-primary-soft' : 'border-transparent'
-                  }`}>
-                    <span className="material-symbols-outlined text-primary text-[20px]">medical_services</span>
-                    <span className={`font-body text-body-sm font-medium ${role === 'doctor' ? 'text-primary' : 'text-ink-secondary'}`}>
-                      Doctor
-                    </span>
-                  </div>
+              <div className="flex justify-between items-center">
+                <label className="font-label text-label text-ink-muted uppercase tracking-wider" htmlFor="invite_code">
+                  Invitation Code
                 </label>
-
-                <label className="cursor-pointer">
-                  <input
-                    type="radio"
-                    name="role"
-                    value="admin"
-                    checked={role === 'admin'}
-                    onChange={() => setRole('admin')}
-                    className="hidden"
-                  />
-                  <div className={`flex items-center justify-center gap-space-2 h-12 rounded-xl bg-surface-container-low border-2 transition-all ${
-                    role === 'admin' ? 'border-primary bg-brand-primary-soft' : 'border-transparent'
-                  }`}>
-                    <span className="material-symbols-outlined text-primary text-[20px]">admin_panel_settings</span>
-                    <span className={`font-body text-body-sm font-medium ${role === 'admin' ? 'text-primary' : 'text-ink-secondary'}`}>
-                      Admin
-                    </span>
-                  </div>
-                </label>
+                <span className="font-body-sm text-ink-muted text-[11px]">Required</span>
               </div>
+              <input
+                id="invite_code"
+                type="text"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder="FC-XX-XXXX-XXXX"
+                className="w-full h-12 px-space-4 bg-surface-container-low border-none rounded-xl focus:ring-2 focus:ring-primary/20 transition-all font-body text-body outline-none placeholder:text-ink-muted/50 tracking-wider"
+              />
+              <p className="font-body-sm text-ink-muted text-[12px] pt-space-1">
+                Your access level is determined by this code. Contact your clinic admin if you don't have one.
+              </p>
             </div>
+
+            {/* Roles preview — appears once the prefix is recognisable */}
+            {roles.valid && (
+              <div className="space-y-space-2">
+                <label className="font-label text-label text-ink-muted uppercase tracking-wider">
+                  This Code Grants
+                </label>
+                <div className={`grid gap-space-3 ${roles.doctor && roles.admin ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {roles.doctor && (
+                    <div className="flex items-center justify-center gap-space-2 h-12 rounded-xl bg-brand-primary-soft border-2 border-primary">
+                      <span className="material-symbols-outlined text-primary text-[20px]">medical_services</span>
+                      <span className="font-body text-body-sm font-medium text-primary">
+                        Doctor
+                      </span>
+                      <span className="material-symbols-outlined text-primary text-[18px]">check_circle</span>
+                    </div>
+                  )}
+                  {roles.admin && (
+                    <div className="flex items-center justify-center gap-space-2 h-12 rounded-xl bg-brand-primary-soft border-2 border-primary">
+                      <span className="material-symbols-outlined text-primary text-[20px]">admin_panel_settings</span>
+                      <span className="font-body text-body-sm font-medium text-primary">
+                        Admin
+                      </span>
+                      <span className="material-symbols-outlined text-primary text-[18px]">check_circle</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Password */}
             <div className="space-y-space-1">
@@ -129,54 +167,33 @@ function Register() {
             <div className="pt-space-4 space-y-space-4">
               <button
                 type="submit"
-                className="w-full h-12 bg-primary text-on-primary font-h3 text-h3 rounded-lg hover:bg-brand-primary-hover active:scale-[0.98] transition-all shadow-sm"
+                className="w-full h-12 bg-primary text-white rounded-xl font-body text-body font-medium hover:bg-primary/90 transition-all"
               >
                 Create Account
               </button>
-              <div className="flex items-start gap-space-2 px-space-1">
+
+              <label className="flex items-start gap-space-2 cursor-pointer">
                 <input
-                  id="terms"
                   type="checkbox"
                   checked={agreeTerms}
                   onChange={(e) => setAgreeTerms(e.target.checked)}
-                  className="mt-1 rounded border-border-strong text-primary focus:ring-primary"
+                  className="mt-1 accent-primary"
                 />
-                <label className="font-body-sm text-ink-muted text-[12px] leading-snug" htmlFor="terms">
-                  By creating an account, I agree to the{' '}
-                  <a className="text-primary hover:underline underline-offset-2" href="#">Terms of Clinical Service</a>
-                  {' '}and{' '}
-                  <a className="text-primary hover:underline underline-offset-2" href="#">Data Protection Policy</a>.
-                </label>
-              </div>
+                <span className="font-body-sm text-ink-secondary text-[13px]">
+                  I agree to the FollowClaw Clinical Network Terms of Service and Privacy Policy.
+                </span>
+              </label>
+
+              <p className="font-body-sm text-ink-secondary text-center text-[13px]">
+                Already have an account?{' '}
+                <Link to="/login" className="text-primary font-medium hover:underline">
+                  Sign in
+                </Link>
+              </p>
             </div>
           </form>
-
-          <div className="mt-space-8 pt-space-6 border-t border-border-subtle text-center">
-            <p className="font-body text-body-sm text-ink-muted">
-              Already part of the network?{' '}
-              <Link to="/login" className="text-primary font-medium hover:underline underline-offset-4 ml-1">
-                Log in here
-              </Link>
-            </p>
-          </div>
         </div>
       </main>
-
-      {/* Footer */}
-      <footer className="w-full py-8 border-t border-stone-200">
-        <div className="flex flex-col md:flex-row justify-between items-center px-6 max-w-7xl mx-auto gap-4">
-          <span className="font-body-sm text-label text-stone-600">© 2024 FollowClaw Clinical. All rights reserved.</span>
-          <div className="flex gap-space-4">
-            <a className="font-body-sm text-label text-stone-500 hover:text-emerald-700" href="#">Privacy Policy</a>
-            <a className="font-body-sm text-label text-stone-500 hover:text-emerald-700" href="#">Help Center</a>
-          </div>
-        </div>
-      </footer>
-
-      {/* Decorative background icon */}
-      <div className="fixed bottom-0 right-0 p-space-10 opacity-10 pointer-events-none hidden lg:block">
-        <span className="material-symbols-outlined text-[320px] text-primary select-none">stethoscope</span>
-      </div>
     </div>
   )
 }
