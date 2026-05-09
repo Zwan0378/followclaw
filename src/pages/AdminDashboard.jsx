@@ -9,8 +9,7 @@ function AdminDashboard() {
   // Sidebar nav items for admin
   const navItems = [
     { path: '/admin-dashboard', label: 'Overview', icon: 'dashboard' },
-    { path: '/doctors', label: 'Doctors', icon: 'medical_services' },
-    { path: '/system-settings', label: 'System Settings', icon: 'settings_accessibility' },
+  
   ]
 
   // KPI metrics

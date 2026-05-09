@@ -9,6 +9,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['logo.svg'],
+      devOptions: {
+        enabled: true,
+      },
       manifest: {
         name: 'FollowClaw Clinical',
         short_name: 'FollowClaw',
