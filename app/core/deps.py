@@ -1,10 +1,6 @@
 """
 FastAPI dependency injection helpers.
 
-These functions are passed to route handlers via Depends().
-They wrap the common boilerplate (DB session, auth, role gating).
-
-Lives in core/ because they are reusable across all feature modules.
 """
 
 from typing import Annotated
@@ -23,9 +19,6 @@ from app.doctor.models import User, UserRole
 # ─────────────────────────────────────────
 
 def get_db():
-    """
-    Yields a SQLAlchemy session per request, always closes it after.
-    """
     db = SessionLocal()
     try:
         yield db
@@ -121,20 +114,26 @@ def get_current_user(
 
 
 # ─────────────────────────────────────────
-# Role-gated dependencies
+# Role-gated dependencies (multi-role aware)
 # ─────────────────────────────────────────
 
-def _require_role(*allowed_roles: UserRole):
+def _require_any_role(*allowed_roles: UserRole):
+    """
+    Allows access if the user holds AT LEAST ONE of the allowed roles.
+    """
+    allowed_set = {r for r in allowed_roles}
+
     def role_checker(
         current_user: Annotated[User, Depends(get_current_user)]
     ) -> User:
-        if current_user.role not in allowed_roles:
+        user_roles = set(current_user.roles or [])
+        if not (user_roles & allowed_set):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=(
                     f"Access denied. Required role(s): "
                     f"{[r.value for r in allowed_roles]}. "
-                    f"Your role: {current_user.role.value}"
+                    f"Your roles: {[r.value for r in user_roles]}"
                 ),
             )
         return current_user
@@ -142,9 +141,11 @@ def _require_role(*allowed_roles: UserRole):
 
 
 # Pre-built role dependencies — import these directly in route files
-AdminUser  = Annotated[User, Depends(_require_role(UserRole.clinic_admin))]
-DoctorUser = Annotated[User, Depends(_require_role(UserRole.doctor, UserRole.clinic_admin))]
+AdminUser  = Annotated[User, Depends(_require_any_role(UserRole.clinic_admin))]
+DoctorUser = Annotated[User, Depends(_require_any_role(UserRole.doctor, UserRole.clinic_admin))]
 AnyUser    = Annotated[User, Depends(get_current_user)]
 
 # Type alias for the DB session dependency — keeps route signatures clean
 DbSession  = Annotated[Session, Depends(get_db)]
+
+

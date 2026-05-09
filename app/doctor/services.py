@@ -1,10 +1,3 @@
-"""
-Doctor (staff) authentication and user-management business logic.
-
-Domain logic for: login, token refresh, create user, fetch profile,
-seed default admin. Callable from routes.py without depending on
-FastAPI primitives — keeps services unit-testable in isolation.
-"""
 
 from typing import Optional
 from sqlalchemy.orm import Session
@@ -29,12 +22,7 @@ from app.core.exceptions import AppError
 # ─────────────────────────────────────────
 
 class AuthError(AppError):
-    """
-    Raised by this service for all auth failures.
-    Inherits from AppError so the global handler in core/exceptions.py
-    can convert it to a JSON response, but routes still catch it
-    explicitly today for fine-grained control.
-    """
+    """Raised by this service for all auth failures."""
     def __init__(self, message: str, status_code: int = 401):
         super().__init__(message, status_code=status_code)
 
@@ -44,7 +32,6 @@ class AuthError(AppError):
 # ─────────────────────────────────────────
 
 def _get_user_by_email(db: Session, email: str) -> Optional[User]:
-    """Case-insensitive email lookup. Returns None if not found."""
     return (
         db.query(User)
         .filter(
@@ -68,7 +55,8 @@ def _get_user_by_id(db: Session, user_id: str) -> Optional[User]:
 
 def _build_token_response(user: User) -> TokenResponse:
     """Single place where tokens are created."""
-    access  = create_access_token(str(user.id), user.role.value)
+    role_strings = [r.value for r in (user.roles or [])]
+    access  = create_access_token(str(user.id), role_strings)
     refresh = create_refresh_token(str(user.id))
     return TokenResponse(
         access_token=access,
@@ -84,8 +72,7 @@ def _build_token_response(user: User) -> TokenResponse:
 def login(db: Session, email: str, password: str) -> TokenResponse:
     """
     Authenticate a user. Identical error for "not found" vs "wrong password"
-    to prevent user enumeration. Always run verify_password to keep
-    response time constant.
+    to prevent user enumeration.
     """
     user = _get_user_by_email(db, email)
 
@@ -130,7 +117,7 @@ def refresh_tokens(db: Session, refresh_token: str) -> TokenResponse:
 
 def create_user(db: Session, payload: UserCreate, created_by: User) -> User:
     """Create a new user. Only clinic_admin can call this."""
-    if created_by.role != UserRole.clinic_admin:
+    if UserRole.clinic_admin not in (created_by.roles or []):
         raise AuthError(
             "Only clinic admins can create users",
             status_code=403,
@@ -148,7 +135,7 @@ def create_user(db: Session, payload: UserCreate, created_by: User) -> User:
         email=payload.email.lower().strip(),
         phone=payload.phone,
         hashed_password=hash_password(payload.password),
-        role=payload.role,
+        roles=payload.roles,
         is_active=True,
         is_verified=False,
     )
@@ -169,29 +156,32 @@ def get_me(db: Session, user_id: str) -> User:
 
 
 # ─────────────────────────────────────────
-# Seed helper — only for local dev
+# Seed helper — local dev only
 # ─────────────────────────────────────────
 
 def seed_admin_user(db: Session) -> User:
     """
-    Creates a default clinic_admin if none exists.
+    Creates the default demo account: a single user holding BOTH
+    clinic_admin AND doctor roles. Lets the demo switch between
+    admin and doctor views on the login screen without changing
+    accounts.
     Idempotent — safe to call multiple times.
     """
     existing = _get_user_by_email(db, "admin@followclaw.demo")
     if existing:
         return existing
 
-    admin = User(
-        full_name="Demo Admin",
+    demo = User(
+        full_name="Dr. Demo",
         email="admin@followclaw.demo",
         hashed_password=hash_password("Admin1234"),
-        role=UserRole.clinic_admin,
+        roles=[UserRole.clinic_admin, UserRole.doctor],
         is_active=True,
         is_verified=True,
     )
-    db.add(admin)
+    db.add(demo)
     db.commit()
-    db.refresh(admin)
+    db.refresh(demo)
 
-    print(f"[Seed] Admin user created → admin@followclaw.demo / Admin1234")
-    return admin
+    print(f"[Seed] Demo user created → admin@followclaw.demo / Admin1234 (admin + doctor)")
+    return demo

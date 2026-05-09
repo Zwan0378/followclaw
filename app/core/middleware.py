@@ -1,3 +1,4 @@
+
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -6,6 +7,10 @@ from jose import JWTError
 
 from app.core.security import decode_token, ACCESS_TOKEN_TYPE
 
+
+# ─────────────────────────────────────────
+# Routes that skip token validation
+# ─────────────────────────────────────────
 
 PUBLIC_PATHS: set[str] = {
     "/",
@@ -32,7 +37,18 @@ def _is_public(path: str) -> bool:
     return any(path.startswith(prefix) for prefix in PUBLIC_PREFIXES)
 
 
+# ─────────────────────────────────────────
+# Middleware
+# ─────────────────────────────────────────
+
 class AuthMiddleware(BaseHTTPMiddleware):
+    """
+    JWT guard.
+      1. Skip CORS preflight (OPTIONS).
+      2. Skip public routes.
+      3. Reject missing/invalid Bearer tokens.
+      4. Stamp decoded claims onto request.state.
+    """
 
     def __init__(self, app: ASGIApp):
         super().__init__(app)
@@ -40,6 +56,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path
 
+        # OPTIONS preflight is handled by CORSMiddleware lower in the stack
         if request.method == "OPTIONS":
             return await call_next(request)
 
@@ -72,8 +89,11 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 "Wrong token type. Use your access token, not refresh token."
             )
 
+        # Stamp claims onto request.state — downstream deps read these
         request.state.user_id = payload.get("sub")
-        request.state.role    = payload.get("role")
+        # roles is a list[str] — empty list means user has no privileges
+        roles_raw = payload.get("roles", [])
+        request.state.roles = roles_raw if isinstance(roles_raw, list) else []
         request.state.token   = token
         request.state.payload = payload
 

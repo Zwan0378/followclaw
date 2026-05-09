@@ -1,10 +1,14 @@
 """
 Doctor (staff) authentication and user-management schemas.
+
+Multi-role: roles is a list, allowing a user to be admin AND doctor
+simultaneously.
 """
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from datetime import datetime
 from uuid import UUID
+from typing import List
 
 from app.doctor.models import UserRole
 
@@ -34,11 +38,11 @@ class TokenResponse(BaseModel):
 
 
 class TokenPayload(BaseModel):
-    sub:  str
-    type: str
-    role: str | None = None
-    exp:  int
-    iat:  int
+    sub:   str
+    type:  str
+    roles: List[UserRole] = []
+    exp:   int
+    iat:   int
 
 
 # ─────────────────────────────────────────
@@ -46,11 +50,11 @@ class TokenPayload(BaseModel):
 # ─────────────────────────────────────────
 
 class UserCreate(BaseModel):
-    full_name: str        = Field(..., min_length=2, max_length=120, examples=["Dr. Sarah Khan"])
-    email:     EmailStr   = Field(..., examples=["sarah@demo.clinic"])
-    phone:     str | None = Field(default=None, pattern=r"^\+?[0-9\s\-]{7,20}$")
-    password:  str        = Field(..., min_length=8, examples=["StrongPass1!"])
-    role:      UserRole   = Field(default=UserRole.doctor)
+    full_name: str           = Field(..., min_length=2, max_length=120, examples=["Dr. Sarah Khan"])
+    email:     EmailStr      = Field(..., examples=["sarah@demo.clinic"])
+    phone:     str | None    = Field(default=None, pattern=r"^\+?[0-9\s\-]{7,20}$")
+    password:  str           = Field(..., min_length=8, examples=["StrongPass1!"])
+    roles:     List[UserRole] = Field(default_factory=lambda: [UserRole.doctor])
 
     @field_validator("password")
     @classmethod
@@ -61,12 +65,19 @@ class UserCreate(BaseModel):
             raise ValueError("Password must contain at least one letter")
         return v
 
+    @field_validator("roles")
+    @classmethod
+    def at_least_one_role(cls, v: List[UserRole]) -> List[UserRole]:
+        if not v:
+            raise ValueError("User must have at least one role")
+        return v
+
 
 class UserUpdate(BaseModel):
-    full_name:  str | None      = Field(default=None, min_length=2, max_length=120)
-    phone:      str | None      = Field(default=None, pattern=r"^\+?[0-9\s\-]{7,20}$")
-    role:       UserRole | None = None
-    is_active:  bool | None     = None
+    full_name:  str | None           = Field(default=None, min_length=2, max_length=120)
+    phone:      str | None           = Field(default=None, pattern=r"^\+?[0-9\s\-]{7,20}$")
+    roles:      List[UserRole] | None = None
+    is_active:  bool | None          = None
 
 
 # ─────────────────────────────────────────
@@ -78,7 +89,7 @@ class UserOut(BaseModel):
     full_name:   str
     email:       EmailStr
     phone:       str | None
-    role:        UserRole
+    roles:       List[UserRole]
     is_active:   bool
     is_verified: bool
     created_at:  datetime
