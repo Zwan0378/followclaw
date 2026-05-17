@@ -1,9 +1,12 @@
 
+import secrets
+import logging
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from sqlalchemy.orm import Session
 from jose import JWTError
 
-from app.doctor.models   import User, UserRole
+from app.doctor.models   import User, UserRole, PasswordResetToken
 from app.doctor.schemas  import UserCreate, TokenResponse
 from app.core.security import (
     hash_password,
@@ -15,6 +18,10 @@ from app.core.security import (
 )
 from app.core.config import settings
 from app.core.exceptions import AppError
+
+log = logging.getLogger(__name__)
+
+_RESET_TOKEN_EXPIRE_HOURS = 2
 
 
 # ─────────────────────────────────────────
@@ -153,6 +160,76 @@ def get_me(db: Session, user_id: str) -> User:
     if not user:
         raise AuthError("User not found", status_code=404)
     return user
+
+
+# ─────────────────────────────────────────
+# Register with invite code
+# ─────────────────────────────────────────
+
+def register_with_invite(db: Session, full_name: str, email: str, password: str, invite_code: str) -> User:
+    """
+    Create a new user after validating an invitation code.
+    The roles are taken from the invitation.
+    """
+    from app.invitation.services import validate_and_consume, InvitationError
+
+    existing = _get_user_by_email(db, email)
+    if existing:
+        raise AuthError(f"Email {email} is already registered", status_code=409)
+
+    try:
+        invitation = validate_and_consume(db, invite_code, email)
+    except InvitationError as e:
+        raise AuthError(e.message, status_code=e.status_code)
+
+    user = User(
+        full_name=full_name,
+        email=email.lower().strip(),
+        hashed_password=hash_password(password),
+        roles=invitation.roles,
+        is_active=True,
+        is_verified=False,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+# ─────────────────────────────────────────
+# Forgot password
+# ─────────────────────────────────────────
+
+def forgot_password(db: Session, email: str) -> None:
+    """
+    Generates a password-reset token for the given email if the account exists.
+    Always returns without error to prevent email enumeration.
+    """
+    user = _get_user_by_email(db, email)
+    if not user:
+        return  # silent — don't leak whether the address exists
+
+    # Invalidate any prior unused tokens for this user
+    db.query(PasswordResetToken).filter(
+        PasswordResetToken.user_id == user.id,
+        PasswordResetToken.is_used == False,  # noqa: E712
+    ).update({"is_used": True})
+
+    raw_token = secrets.token_urlsafe(32)
+    expires = datetime.now(timezone.utc) + timedelta(hours=_RESET_TOKEN_EXPIRE_HOURS)
+
+    reset = PasswordResetToken(
+        user_id=user.id,
+        token=raw_token,
+        expires_at=expires,
+    )
+    db.add(reset)
+    db.commit()
+
+    # In production this would trigger an email via an email service.
+    # For MVP we log the link so it's usable without SMTP config.
+    reset_url = f"http://localhost:3000/reset-password?token={raw_token}"
+    log.info("[Auth] Password reset link for %s → %s", email, reset_url)
 
 
 # ─────────────────────────────────────────

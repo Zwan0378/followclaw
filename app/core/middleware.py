@@ -17,6 +17,8 @@ PUBLIC_PATHS: set[str] = {
     "/health",
     "/auth/login",
     "/auth/refresh",
+    "/auth/register",
+    "/auth/forgot-password",
     "/docs",
     "/redoc",
     "/openapi.json",

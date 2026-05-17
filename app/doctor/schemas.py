@@ -101,3 +101,23 @@ class UserOut(BaseModel):
 class UserWithToken(BaseModel):
     user:   UserOut
     tokens: TokenResponse
+
+
+class RegisterRequest(BaseModel):
+    full_name:   str      = Field(..., min_length=2, max_length=120, examples=["Jane Smith"])
+    email:       EmailStr = Field(..., examples=["jane@demo.clinic"])
+    password:    str      = Field(..., min_length=8, examples=["StrongPass1!"])
+    invite_code: str      = Field(..., min_length=4, examples=["ABCD1234"])
+
+    @field_validator("password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        if not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one digit")
+        if not any(c.isalpha() for c in v):
+            raise ValueError("Password must contain at least one letter")
+        return v
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr = Field(..., examples=["jane@demo.clinic"])

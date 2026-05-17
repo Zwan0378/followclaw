@@ -10,6 +10,8 @@ from app.core.deps import DbSession, AnyUser, AdminUser
 from app.doctor.schemas import (
     LoginRequest,
     RefreshRequest,
+    RegisterRequest,
+    ForgotPasswordRequest,
     TokenResponse,
     UserCreate,
     UserOut,
@@ -20,6 +22,8 @@ from app.doctor.services import (
     refresh_tokens,
     create_user,
     get_me,
+    register_with_invite,
+    forgot_password,
     AuthError,
 )
 
@@ -39,6 +43,40 @@ def _handle_auth_error(e: AuthError) -> None:
 # ─────────────────────────────────────────
 # Public routes  (no auth required)
 # ─────────────────────────────────────────
+
+@router.post(
+    "/register",
+    response_model=UserWithToken,
+    summary="Register a new user with an invite code",
+    status_code=status.HTTP_201_CREATED,
+)
+def register_route(body: RegisterRequest, db: DbSession):
+    """
+    Validates the invite code, creates the user with the roles defined on the
+    invitation, and returns a full profile + token pair so the user is
+    immediately logged in after registration.
+    """
+    try:
+        user = register_with_invite(db, body.full_name, body.email, body.password, body.invite_code)
+        tokens = login(db, body.email, body.password)
+        return UserWithToken(user=UserOut.model_validate(user), tokens=tokens)
+    except AuthError as e:
+        _handle_auth_error(e)
+
+
+@router.post(
+    "/forgot-password",
+    summary="Request a password reset link",
+    status_code=status.HTTP_200_OK,
+)
+def forgot_password_route(body: ForgotPasswordRequest, db: DbSession):
+    """
+    Sends a password-reset link to the given email address.
+    Always returns 200 — the response never reveals whether the address exists.
+    """
+    forgot_password(db, body.email)
+    return {"message": "If that email is registered, a reset link has been sent."}
+
 
 @router.post(
     "/login",

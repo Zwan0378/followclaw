@@ -2,18 +2,22 @@ from pydantic_settings import BaseSettings
 from pydantic import AnyUrl, field_validator
 from typing import List
 
+import dotenv
+import os
+
+dotenv.load_dotenv()
 
 class Settings(BaseSettings):
     # App
     APP_NAME: str = "Followclaw"
     APP_ENV: str = "local"
-    SECRET_KEY: str
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "fallback-dev-key")
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # Database
-    DATABASE_URL: str
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "")
 
     # License
     LICENSE_KEY: str = "DEMO-KEY-2024"

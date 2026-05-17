@@ -17,9 +17,11 @@ from app.core.middleware import AuthMiddleware
 from app.core.exceptions import register_exception_handlers
 
 # Feature module routers
-from app.doctor.routes  import router as doctor_router
-from app.patient.routes import router as patient_router
-from app.message.routes import router as message_router, ws_router as message_ws_router
+from app.doctor.routes     import router as doctor_router
+from app.patient.routes    import router as patient_router
+from app.message.routes    import router as message_router, ws_router as message_ws_router
+from app.invitation.routes import router as invitation_router
+from app.admin.routes      import router as admin_router
 
 
 # ─────────────────────────────────────────
@@ -99,6 +101,8 @@ def create_app() -> FastAPI:
     app.include_router(patient_router)
     app.include_router(message_router)
     app.include_router(message_ws_router)   # WebSocket /ws/doctor
+    app.include_router(invitation_router)
+    app.include_router(admin_router)
 
     # ── Health check ──
     @app.get("/health", tags=["Health"], include_in_schema=False)

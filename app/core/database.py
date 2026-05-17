@@ -48,9 +48,10 @@ def create_all_tables() -> None:
     need both sides imported.
     """
     # noqa: F401 — these imports are intentionally side-effect-only
-    from app.doctor.models  import User                                          # noqa: F401
-    from app.patient.models import Patient                                       # noqa: F401
-    from app.message.models import Conversation, Message, MessageLog             # noqa: F401
+    from app.doctor.models     import User, PasswordResetToken                   # noqa: F401
+    from app.patient.models    import Patient                                     # noqa: F401
+    from app.message.models    import Conversation, Message, MessageLog           # noqa: F401
+    from app.invitation.models import Invitation                                  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
     print("[DB] Tables created ✓")
