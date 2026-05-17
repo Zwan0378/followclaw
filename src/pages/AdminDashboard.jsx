@@ -1,4 +1,6 @@
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
+import { api, getCurrentUser, logout } from '../lib/api'
 
 function AdminDashboard() {
   const navigate = useNavigate()
@@ -6,55 +8,38 @@ function AdminDashboard() {
 
   const isActive = (path) => location.pathname === path
 
-  // Sidebar nav items for admin.
-  // Every clinic_admin sees Invitations — they can issue doctor invites.
-  // The Invitations page itself further gates the "Invite Admin" tab so
-  // only the founding admin sees it.
+  const currentUser = useMemo(() => getCurrentUser(), [])
+  const adminName = currentUser?.full_name || 'Administrator'
+
+  const [kpis,          setKpis]          = useState([])
+  const [doctors,       setDoctors]       = useState([])
+  const [dataLoading,   setDataLoading]   = useState(true)
+
+  useEffect(() => {
+    Promise.all([api.adminSummary(), api.listDoctors()])
+      .then(([sumData, docData]) => {
+        if (sumData) {
+          setKpis([
+            { label: 'Active Patients',       value: sumData.active_patients   ?? sumData.total_patients   ?? '—', change: sumData.patients_change   ?? '', changeColor: 'text-risk-low font-semibold' },
+            { label: 'Active Doctors',        value: sumData.active_doctors    ?? '—',                             change: 'Stable',                        changeColor: 'text-ink-secondary' },
+            { label: 'Follow-ups this period',value: sumData.followups_period  ?? sumData.total_followups  ?? '—', change: sumData.followups_change  ?? '', changeColor: 'text-risk-medium font-semibold' },
+            { label: 'Platform Fee',          value: sumData.platform_fee      ?? '$50',                           change: '/ Monthly',                     changeColor: 'text-ink-secondary', highlighted: true },
+          ])
+        }
+        setDoctors(Array.isArray(docData) ? docData : (docData?.items ?? []))
+      })
+      .catch(() => {})
+      .finally(() => setDataLoading(false))
+  }, [])
+
   const navItems = [
     { path: '/admin-dashboard', label: 'Overview',    icon: 'dashboard' },
     { path: '/invitations',     label: 'Invitations', icon: 'person_add' },
-  ]
-
-  // KPI metrics
-  const kpis = [
-    { label: 'Active Patients', value: '1,284', change: '+12%', changeColor: 'text-risk-low font-semibold' },
-    { label: 'Active Doctors', value: '42', change: 'Stable', changeColor: 'text-ink-secondary' },
-    { label: 'Follow-ups this period', value: '856', change: '-3%', changeColor: 'text-risk-medium font-semibold' },
-    { label: 'Platform Fee', value: '$50', change: '/ Monthly', changeColor: 'text-ink-secondary', highlighted: true },
-  ]
-
-  // Top doctors data
-  const doctors = [
-    {
-      name: 'Dr. Julianne Moore',
-      email: 'Julianne.m@followclaw.com',
-      department: 'Cardiology',
-      departmentStyle: 'bg-brand-primary-soft text-primary',
-      followUps: 142,
-      efficiency: 94,
-      avatar: 'https://ui-avatars.com/api/?name=Julianne+Moore&background=023629&color=fff',
-    },
-    {
-      name: 'Dr. Marcus Thorne',
-      email: 'M.thorne@followclaw.com',
-      department: 'Neurology',
-      departmentStyle: 'bg-blue-50 text-info',
-      followUps: 128,
-      efficiency: 88,
-      avatar: 'https://ui-avatars.com/api/?name=Marcus+Thorne&background=2C5C7A&color=fff',
-    },
-    {
-      name: 'Dr. Sarah Jenkins',
-      email: 'S.jenkins@followclaw.com',
-      department: 'Pediatrics',
-      departmentStyle: 'bg-orange-50 text-secondary',
-      followUps: 119,
-      efficiency: 91,
-      avatar: 'https://ui-avatars.com/api/?name=Sarah+Jenkins&background=9F4119&color=fff',
-    },
+    { path: '/doctors',         label: 'Doctors',     icon: 'stethoscope' },
   ]
 
   const handleLogout = () => {
+    logout()
     navigate('/login')
   }
 
@@ -132,11 +117,11 @@ function AdminDashboard() {
               </button>
               <div className="h-8 w-[1px] bg-emerald-200/40 mx-1"></div>
               <div className="flex items-center gap-3 pl-2">
-                <span className="font-display-sm italic text-lg text-emerald-900">Administrator</span>
+                <span className="font-display-sm italic text-lg text-emerald-900">{adminName}</span>
                 <img
-                  alt="Administrator profile"
+                  alt={adminName}
                   className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-100 shadow-sm"
-                  src="https://ui-avatars.com/api/?name=Admin&background=1F4D3F&color=fff"
+                  src={`https://ui-avatars.com/api/?name=${encodeURIComponent(adminName)}&background=1F4D3F&color=fff`}
                 />
               </div>
             </div>
@@ -154,6 +139,9 @@ function AdminDashboard() {
 
             {/* KPI cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              {dataLoading && kpis.length === 0 && (
+                <p className="col-span-4 font-body text-ink-muted text-center py-4">Loading…</p>
+              )}
               {kpis.map((kpi, index) => {
                 const baseClass = 'bg-white p-6 rounded-squircle shadow-[0_4px_20px_-4px_rgba(2,54,41,0.08)] border border-white flex flex-col gap-2'
                 const cardClass = kpi.highlighted ? baseClass + ' bg-emerald-50/30' : baseClass
@@ -175,9 +163,9 @@ function AdminDashboard() {
             <div className="bg-white rounded-squircle shadow-[0_4px_20px_-4px_rgba(2,54,41,0.08)] border border-white overflow-hidden">
               <div className="px-8 py-6 border-b border-surface-container flex justify-between items-center">
                 <h3 className="font-h3 text-h3 text-primary">Top Doctors by Activity</h3>
-                <button type="button" className="text-primary font-semibold text-body-sm flex items-center gap-1 hover:underline">
+                <Link to="/doctors" className="text-primary font-semibold text-body-sm flex items-center gap-1 hover:underline">
                   View full directory <span className="material-symbols-outlined text-sm">arrow_forward</span>
-                </button>
+                </Link>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
@@ -191,40 +179,53 @@ function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-container">
-                    {doctors.map((doc, index) => (
-                      <tr key={index} className="hover:bg-emerald-50/20 transition-colors">
-                        <td className="px-8 py-5">
-                          <div className="flex items-center gap-4">
-                            <img alt={doc.name} src={doc.avatar} className="w-10 h-10 rounded-full object-cover" />
-                            <div className="flex flex-col">
-                              <span className="font-semibold text-primary">{doc.name}</span>
-                              <span className="text-body-sm text-ink-muted">{doc.email}</span>
+                    {dataLoading && doctors.length === 0 && (
+                      <tr><td colSpan="5" className="px-8 py-6 text-center font-body text-ink-muted">Loading…</td></tr>
+                    )}
+                    {doctors.map((doc, index) => {
+                      const name       = doc.full_name    ?? doc.name       ?? '—'
+                      const email      = doc.email        ?? '—'
+                      const department = doc.department   ?? doc.specialty  ?? '—'
+                      const followUps  = doc.follow_ups   ?? doc.followUps  ?? '—'
+                      const efficiency = doc.efficiency   ?? null
+                      const avatar     = doc.avatar       ?? `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=023629&color=fff`
+                      return (
+                        <tr key={doc.id ?? index} className="hover:bg-emerald-50/20 transition-colors">
+                          <td className="px-8 py-5">
+                            <div className="flex items-center gap-4">
+                              <img alt={name} src={avatar} className="w-10 h-10 rounded-full object-cover" />
+                              <div className="flex flex-col">
+                                <span className="font-semibold text-primary">{name}</span>
+                                <span className="text-body-sm text-ink-muted">{email}</span>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="px-8 py-5">
-                          <span className={'px-3 py-1 rounded-full text-body-sm font-medium ' + doc.departmentStyle}>
-                            {doc.department}
-                          </span>
-                        </td>
-                        <td className="px-8 py-5">
-                          <span className="font-mono text-primary font-medium">{doc.followUps}</span>
-                        </td>
-                        <td className="px-8 py-5">
-                          <div className="flex items-center gap-2">
-                            <div className="w-24 h-2 bg-surface-container rounded-full overflow-hidden">
-                              <div className="bg-risk-low h-full" style={{ width: doc.efficiency + '%' }}></div>
-                            </div>
-                            <span className="text-body-sm font-semibold text-risk-low">{doc.efficiency}%</span>
-                          </div>
-                        </td>
-                        <td className="px-8 py-5 text-right">
-                          <button type="button" className="p-2 hover:bg-surface-container rounded-full transition-colors text-ink-muted">
-                            <span className="material-symbols-outlined">more_vert</span>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="px-8 py-5">
+                            <span className="px-3 py-1 rounded-full text-body-sm font-medium bg-brand-primary-soft text-primary">
+                              {department}
+                            </span>
+                          </td>
+                          <td className="px-8 py-5">
+                            <span className="font-mono text-primary font-medium">{followUps}</span>
+                          </td>
+                          <td className="px-8 py-5">
+                            {efficiency !== null ? (
+                              <div className="flex items-center gap-2">
+                                <div className="w-24 h-2 bg-surface-container rounded-full overflow-hidden">
+                                  <div className="bg-risk-low h-full" style={{ width: efficiency + '%' }}></div>
+                                </div>
+                                <span className="text-body-sm font-semibold text-risk-low">{efficiency}%</span>
+                              </div>
+                            ) : <span className="text-ink-muted">—</span>}
+                          </td>
+                          <td className="px-8 py-5 text-right">
+                            <button type="button" className="p-2 hover:bg-surface-container rounded-full transition-colors text-ink-muted">
+                              <span className="material-symbols-outlined">more_vert</span>
+                            </button>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

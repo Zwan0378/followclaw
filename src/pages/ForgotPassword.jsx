@@ -1,12 +1,25 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { requestPasswordReset } from '../lib/api'
 
 function ForgotPassword() {
   const [email, setEmail] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState('')
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    alert(`Reset link sent to: ${email}`)
+    setError('')
+    setLoading(true)
+    try {
+      await requestPasswordReset(email)
+      setSent(true)
+    } catch (err) {
+      setError(err.detail?.detail || err.message || 'Request failed. Please try again.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -33,35 +46,50 @@ function ForgotPassword() {
               </p>
             </div>
 
-            {/* Reset form */}
-            <form onSubmit={handleSubmit} className="space-y-space-6">
-              <div className="space-y-space-2">
-                <label className="font-label text-label text-ink-muted block ml-1" htmlFor="email">
-                  EMAIL ADDRESS
-                </label>
-                <div className="relative group">
-                  <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted text-[20px] transition-colors group-focus-within:text-primary">
-                    mail
-                  </span>
-                  <input
-                    id="email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@clinical.followclaw.com"
-                    required
-                    className="w-full h-12 pl-12 pr-4 bg-surface-container-lowest border border-border-subtle rounded-[14px] font-body text-body focus:outline-none focus:ring-0 focus:border-primary transition-all placeholder:text-ink-muted/50"
-                  />
+            {sent ? (
+              <div className="text-center space-y-space-4">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-risk-low-soft text-risk-low">
+                  <span className="material-symbols-outlined">mark_email_read</span>
                 </div>
+                <p className="font-body text-ink-secondary">
+                  If an account exists for <span className="font-medium text-ink-primary">{email}</span>, a reset link has been sent. Check your inbox.
+                </p>
               </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-space-6">
+                <div className="space-y-space-2">
+                  <label className="font-label text-label text-ink-muted block ml-1" htmlFor="email">
+                    EMAIL ADDRESS
+                  </label>
+                  <div className="relative group">
+                    <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-ink-muted text-[20px] transition-colors group-focus-within:text-primary">
+                      mail
+                    </span>
+                    <input
+                      id="email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@clinical.followclaw.com"
+                      required
+                      className="w-full h-12 pl-12 pr-4 bg-surface-container-lowest border border-border-subtle rounded-[14px] font-body text-body focus:outline-none focus:ring-0 focus:border-primary transition-all placeholder:text-ink-muted/50"
+                    />
+                  </div>
+                </div>
 
-              <button
-                type="submit"
-                className="w-full h-12 bg-primary text-on-primary rounded-[10px] font-h3 text-body-lg hover:bg-brand-primary-hover active:scale-[0.98] transition-all duration-200 shadow-sm flex items-center justify-center gap-2"
-              >
-                Send Reset Link
-              </button>
-            </form>
+                {error && (
+                  <p className="font-body-sm text-risk-high text-[13px] text-center">{error}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-12 bg-primary text-on-primary rounded-[10px] font-h3 text-body-lg hover:bg-brand-primary-hover active:scale-[0.98] transition-all duration-200 shadow-sm flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {loading ? 'Sending…' : 'Send Reset Link'}
+                </button>
+              </form>
+            )}
 
             {/* Back to login */}
             <div className="mt-space-8 pt-space-6 border-t border-border-subtle text-center">

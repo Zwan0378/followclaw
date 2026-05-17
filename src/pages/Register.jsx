@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { register } from '../lib/api'
 
 function parseRoles(code) {
   const trimmed = (code || '').trim().toUpperCase()
@@ -15,38 +16,34 @@ function parseRoles(code) {
 }
 
 function Register() {
+  const navigate = useNavigate()
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [inviteCode, setInviteCode] = useState('')
   const [password, setPassword] = useState('')
   const [agreeTerms, setAgreeTerms] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
   // Roles are inferred from the invitation code, not picked by the user.
   // The recipient sees their role grants light up as they type the code,
   // so they always know what they're about to register as.
   const roles = parseRoles(inviteCode)
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!agreeTerms) {
-      alert('Please agree to the terms first.')
-      return
+    setError('')
+    if (!agreeTerms) { setError('Please agree to the terms first.'); return }
+    if (!inviteCode.trim()) { setError('Registration requires an invitation code from your clinic admin.'); return }
+    setLoading(true)
+    try {
+      await register(fullName, email, password, inviteCode)
+      navigate('/login', { state: { registered: true } })
+    } catch (err) {
+      setError(err.detail?.detail || err.message || 'Registration failed. Please try again.')
+    } finally {
+      setLoading(false)
     }
-    if (!inviteCode.trim()) {
-      alert('Registration requires an invitation code from your clinic admin.')
-      return
-    }
-    if (!roles.valid) {
-      alert('That invitation code is not recognised. Please double-check with your clinic admin.')
-      return
-    }
-    const grantedRoleList = [
-      roles.doctor && 'doctor',
-      roles.admin  && 'admin',
-    ].filter(Boolean).join(' + ')
-    alert(
-      `Account created!\nName: ${fullName}\nEmail: ${email}\nGranted roles: ${grantedRoleList}\nInvitation Code: ${inviteCode}`
-    )
   }
 
   return (
@@ -165,11 +162,15 @@ function Register() {
 
             {/* CTA */}
             <div className="pt-space-4 space-y-space-4">
+              {error && (
+                <p className="font-body-sm text-risk-high text-[13px] text-center">{error}</p>
+              )}
               <button
                 type="submit"
-                className="w-full h-12 bg-primary text-white rounded-xl font-body text-body font-medium hover:bg-primary/90 transition-all"
+                disabled={loading}
+                className="w-full h-12 bg-primary text-white rounded-xl font-body text-body font-medium hover:bg-primary/90 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Create Account
+                {loading ? 'Creating Account…' : 'Create Account'}
               </button>
 
               <label className="flex items-start gap-space-2 cursor-pointer">

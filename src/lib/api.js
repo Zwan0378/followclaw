@@ -102,6 +102,20 @@ export async function login(email, password) {
   return data
 }
 
+export async function register(fullName, email, password, inviteCode) {
+  return request('/auth/register', {
+    method: 'POST',
+    body: { full_name: fullName, email, password, invite_code: inviteCode },
+  })
+}
+
+export async function requestPasswordReset(email) {
+  return request('/auth/forgot-password', {
+    method: 'POST',
+    body: { email },
+  })
+}
+
 export function logout() {
   clearSession()
   window.location.href = '/login'
@@ -123,6 +137,27 @@ export const api = {
     method: 'POST',
     body: payload,
   }),
+
+  // Invitations
+  listInvitations:  (params = {}) => {
+    const qs = new URLSearchParams(params).toString()
+    return request(`/invitations${qs ? `?${qs}` : ''}`)
+  },
+  createInvitation: (payload) => request('/invitations', { method: 'POST', body: payload }),
+
+  // Patients
+  listPatients: (params = {}) => {
+    const qs = new URLSearchParams(params).toString()
+    return request(`/patients${qs ? `?${qs}` : ''}`)
+  },
+  patientSummary: () => request('/patients/summary'),
+
+  // Admin
+  adminSummary: () => request('/admin/summary'),
+  listDoctors:  (params = {}) => {
+    const qs = new URLSearchParams(params).toString()
+    return request(`/admin/doctors${qs ? `?${qs}` : ''}`)
+  },
 }
 
 // ─────────────────────────────────────────

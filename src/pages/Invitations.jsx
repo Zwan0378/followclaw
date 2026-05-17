@@ -1,18 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
-import { getCurrentUser, logout } from '../lib/api'
+import { api, getCurrentUser, logout } from '../lib/api'
 
 const FOUNDING_ADMIN_EMAIL = 'admin@followclaw.demo'
 
-function generateFakeCode(rolePrefix) {
-  const segment = () => Math.random().toString(36).slice(2, 6).toUpperCase()
-  return `FC-${rolePrefix}-${segment()}-${segment()}`
-}
-
 const STATUS_STYLE = {
-  pending:  'bg-risk-medium-soft text-risk-medium',
-  accepted: 'bg-risk-low-soft text-risk-low',
-  expired:  'bg-surface-container-low text-ink-muted',
+  pending: 'bg-risk-medium-soft text-risk-medium',
+  used:    'bg-risk-low-soft text-risk-low',
+  expired: 'bg-surface-container-low text-ink-muted',
+  revoked: 'bg-risk-high-soft text-risk-high',
 }
 
 function Invitations() {
@@ -29,43 +25,45 @@ function Invitations() {
   const [grantDoctor, setGrantDoctor] = useState(true)
   const [grantAdmin,  setGrantAdmin]  = useState(false)
   const [inviteeEmail, setInviteeEmail] = useState('')
-  const [code,    setCode]    = useState('')
-  const [copied,  setCopied]  = useState(false)
-  const [history, setHistory] = useState([
-    { code: 'FC-DR-A4B2-9XQ7', email: 'tom@stjudemed.com',     roles: ['doctor'],          date: '1 day ago',  status: 'accepted' },
-    { code: 'FC-DA-7HJE-2KMC', email: 'sarah@stjudemed.com',   roles: ['doctor','admin'],  date: '3 days ago', status: 'accepted' },
-    { code: 'FC-DR-1QWE-RTYU', email: 'priya@stjudemed.com',   roles: ['doctor'],          date: '5 days ago', status: 'pending'  },
-    { code: 'FC-AD-9PLM-XOKZ', email: 'h.patel@northside.health', roles: ['admin'],        date: '8 days ago', status: 'expired' },
-  ])
+  const [code,        setCode]        = useState('')
+  const [copied,      setCopied]      = useState(false)
+  const [history,     setHistory]     = useState([])
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [generating,  setGenerating]  = useState(false)
+  const [genError,    setGenError]    = useState('')
 
   // Cannot grant admin role unless you ARE the founding admin
   const canGrantAdmin = isFoundingAdmin
 
-  const rolePrefix = (() => {
-    if (grantDoctor && grantAdmin) return 'DA'
-    if (grantDoctor)               return 'DR'
-    if (grantAdmin)                return 'AD'
-    return ''
-  })()
-
   const grantedRoles = [
     grantDoctor && 'doctor',
-    grantAdmin  && 'admin',
+    grantAdmin  && 'clinic_admin',
   ].filter(Boolean)
 
-  const handleGenerate = () => {
-    if (!rolePrefix) {
-      alert('Pick at least one role to grant.')
-      return
-    }
-    const newCode = generateFakeCode(rolePrefix)
-    setCode(newCode)
-    setCopied(false)
-    if (inviteeEmail.trim()) {
-      setHistory([
-        { code: newCode, email: inviteeEmail.trim(), roles: grantedRoles, date: 'just now', status: 'pending' },
-        ...history,
-      ])
+  // Load invitation history on mount
+  useEffect(() => {
+    api.listInvitations()
+      .then((data) => setHistory(Array.isArray(data) ? data : (data?.items ?? [])))
+      .catch(() => {})
+      .finally(() => setHistoryLoading(false))
+  }, [])
+
+  const handleGenerate = async () => {
+    if (grantedRoles.length === 0) { setGenError('Pick at least one role to grant.'); return }
+    setGenError('')
+    setGenerating(true)
+    try {
+      const result = await api.createInvitation({
+        roles: grantedRoles,
+        invitee_email: inviteeEmail.trim() || null,
+      })
+      setCode(result.code)
+      setCopied(false)
+      setHistory((prev) => [result, ...prev])
+    } catch (err) {
+      setGenError(err.detail?.detail || err.message || 'Failed to generate code.')
+    } finally {
+      setGenerating(false)
     }
   }
 
@@ -244,12 +242,16 @@ function Invitations() {
               </p>
             </div>
 
+            {genError && (
+              <p className="font-body-sm text-risk-high text-[13px]">{genError}</p>
+            )}
             <button
               onClick={handleGenerate}
-              className="h-12 px-space-6 bg-primary text-white rounded-xl font-body text-body font-medium hover:bg-primary/90 transition-all flex items-center gap-space-2"
+              disabled={generating}
+              className="h-12 px-space-6 bg-primary text-white rounded-xl font-body text-body font-medium hover:bg-primary/90 transition-all flex items-center gap-space-2 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <span className="material-symbols-outlined text-[20px]">key</span>
-              Generate Code
+              {generating ? 'Generating…' : 'Generate Code'}
             </button>
 
             {code && (
@@ -282,42 +284,52 @@ function Invitations() {
         {/* History */}
         <section className="bg-bg-surface rounded-xl border border-border-subtle p-space-6 shadow-sm">
           <h2 className="font-h3 text-h3 text-primary mb-space-4">Recent Invitations</h2>
-          <div className="overflow-hidden rounded-xl border border-border-subtle">
-            <table className="w-full text-left">
-              <thead className="bg-surface-container-low">
-                <tr>
-                  <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Code</th>
-                  <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Invitee</th>
-                  <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Roles</th>
-                  <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Issued</th>
-                  <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle">
-                {history.map((row, i) => (
-                  <tr key={i} className="hover:bg-surface-container-low/50 transition">
-                    <td className="font-mono text-body-sm text-ink-primary px-space-4 py-space-3 tracking-wider">{row.code}</td>
-                    <td className="font-body text-body-sm text-ink-secondary px-space-4 py-space-3">{row.email}</td>
-                    <td className="px-space-4 py-space-3">
-                      <div className="flex gap-space-1 flex-wrap">
-                        {row.roles.map(r => (
-                          <span key={r} className="inline-flex items-center px-space-2 py-0.5 rounded-full bg-brand-primary-soft text-primary text-[11px] font-medium">
-                            {r}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="font-body text-body-sm text-ink-muted px-space-4 py-space-3">{row.date}</td>
-                    <td className="px-space-4 py-space-3">
-                      <span className={`inline-flex items-center px-space-2 py-1 rounded-full font-body-sm text-[12px] font-medium ${STATUS_STYLE[row.status]}`}>
-                        {row.status}
-                      </span>
-                    </td>
+          {historyLoading ? (
+            <p className="font-body text-ink-muted text-center py-space-8">Loading…</p>
+          ) : history.length === 0 ? (
+            <p className="font-body text-ink-muted text-center py-space-8">No invitations issued yet.</p>
+          ) : (
+            <div className="overflow-hidden rounded-xl border border-border-subtle">
+              <table className="w-full text-left">
+                <thead className="bg-surface-container-low">
+                  <tr>
+                    <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Code</th>
+                    <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Invitee</th>
+                    <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Roles</th>
+                    <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Issued</th>
+                    <th className="font-label text-label text-ink-muted uppercase tracking-wider px-space-4 py-space-3">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {history.map((row, i) => {
+                    const issued = row.date ?? (row.created_at ? new Date(row.created_at).toLocaleDateString() : '—')
+                    const roles  = row.roles ?? []
+                    return (
+                      <tr key={row.id ?? i} className="hover:bg-surface-container-low/50 transition">
+                        <td className="font-mono text-body-sm text-ink-primary px-space-4 py-space-3 tracking-wider">{row.code}</td>
+                        <td className="font-body text-body-sm text-ink-secondary px-space-4 py-space-3">{row.email ?? row.invitee_email ?? '—'}</td>
+                        <td className="px-space-4 py-space-3">
+                          <div className="flex gap-space-1 flex-wrap">
+                            {roles.map(r => (
+                              <span key={r} className="inline-flex items-center px-space-2 py-0.5 rounded-full bg-brand-primary-soft text-primary text-[11px] font-medium">
+                                {r}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="font-body text-body-sm text-ink-muted px-space-4 py-space-3">{issued}</td>
+                        <td className="px-space-4 py-space-3">
+                          <span className={`inline-flex items-center px-space-2 py-1 rounded-full font-body-sm text-[12px] font-medium ${STATUS_STYLE[row.status] ?? ''}`}>
+                            {row.status}
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       </main>
     </div>
