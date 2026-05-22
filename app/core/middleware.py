@@ -2,7 +2,7 @@
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 from jose import JWTError
 
 from app.core.security import decode_token, ACCESS_TOKEN_TYPE
@@ -54,6 +54,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     def __init__(self, app: ASGIApp):
         super().__init__(app)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # CRITICAL: Starlette's BaseHTTPMiddleware breaks WebSocket handshakes
+        # if it is allowed to process them. WebSocket (and lifespan) traffic
+        # must bypass the HTTP dispatch path entirely and go straight to the
+        # inner app. Only HTTP requests get JWT-checked in dispatch().
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path
