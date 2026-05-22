@@ -50,13 +50,24 @@ function DoctorDashboard() {
 
   const flashTimerRef = useRef(null)
 
+  // Mirror selectedId into a ref so the WS subscription (which mounts once,
+  // empty deps) can always read the *current* selectedId without needing to
+  // re-subscribe whenever the detail drawer opens/closes.
+  const selectedIdRef = useRef(null)
+  useEffect(() => { selectedIdRef.current = selectedId }, [selectedId])
+
   const user = useMemo(() => getCurrentUser(), [])
   const greetingName = user?.full_name || 'Doctor'
 
-  // ── Initial data load ──
+  // ── Initial data load + 3s polling fallback ──
+  // Polling is a safety net: WS pushes can be missed (e.g. the Telegram bot
+  // runs in a separate process from the web server, so in-memory broadcasts
+  // don't cross the process boundary). Re-pulling every 3s guarantees the
+  // dashboard reflects new patients within ~3s even if no WS event arrives.
   useEffect(() => {
     let cancelled = false
-    const load = async () => {
+
+    const fetchData = async ({ silent } = { silent: false }) => {
       try {
         const [convs, sum] = await Promise.all([
           api.listConversations({ limit: 50 }),
@@ -75,13 +86,24 @@ function DoctorDashboard() {
         setConversations(convs)
         setSummary(sum)
       } catch (e) {
-        console.error('Initial load failed', e)
+        // Stay quiet on background polls so a transient hiccup doesn't spam
+        // the console during a demo; only surface the very first load failure.
+        if (!silent) console.error('Initial load failed', e)
       } finally {
-        if (!cancelled) setLoading(false)
+        if (!cancelled && !silent) setLoading(false)
       }
     }
-    load()
-    return () => { cancelled = true }
+
+    // First load (shows the loading spinner)
+    fetchData({ silent: false })
+
+    // Poll every 3s in the background (no spinner, no error noise)
+    const pollId = setInterval(() => fetchData({ silent: true }), 3000)
+
+    return () => {
+      cancelled = true
+      clearInterval(pollId)
+    }
   }, [])
 
   // ── WebSocket subscription ──
@@ -118,19 +140,20 @@ function DoctorDashboard() {
           setConversations(convs)
         }).catch(() => {})
 
-        if (selectedId && selectedId === payload.conversation_id) {
-          api.getConversation(selectedId).then(setSelectedDetail).catch(() => {})
+        const sid = selectedIdRef.current
+        if (sid && sid === payload.conversation_id) {
+          api.getConversation(sid).then(setSelectedDetail).catch(() => {})
         }
 
         api.summary().then(setSummary).catch(() => {})
       },
     })
     return close
-  // We intentionally exclude selectedId — re-subscribing on every drawer
-  // open would drop and recreate the WS, which is wasteful. We use the
-  // ref-via-closure pattern: read selectedId fresh inside onMessage.
+  // Empty deps: the WS connects ONCE on mount and stays open. We read the
+  // current selectedId via selectedIdRef inside onMessage, so we never need
+  // to tear down and recreate the socket when the drawer opens/closes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId])
+  }, [])
 
   // ── Helpers ──
   const upsertConversation = (incoming) => {
