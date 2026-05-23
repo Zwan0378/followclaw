@@ -1,8 +1,10 @@
+"""
+Message pipeline — triage a patient message through MedGemma.
+"""
+
 import logging
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
-
-from app.doctor.models import User  # noqa: F401
 
 from app.patient.models  import Patient
 from app.patient.schemas import PatientOut
@@ -14,56 +16,53 @@ from app.message.schemas import (
     ConversationListItem, MessageOut,
     WSAlertPayload, WSMessagePayload,
 )
-from app.services import ai_service
+from app.services import ai_service, messaging_service
 from app.core.websocket import manager
-
 
 log = logging.getLogger(__name__)
 
-# ─────────────────────────────────────────
-# Public entry point
-# ─────────────────────────────────────────
 
 async def handle_inbound_message(
     db: Session,
     *,
     telegram_chat_id: int,
-    telegram_username: str | None,
-    full_name: str,
     text: str,
-    telegram_message_id: str | None = None,
 ) -> str:
-    """
-    Run the full triage pipeline for one inbound message.
-    Returns the AI's reply text (for the caller to send back to Telegram).
-    """
-    # 1 + 2: patient and conversation
-    patient = _get_or_create_patient(
-        db,
-        telegram_chat_id=telegram_chat_id,
-        telegram_username=telegram_username,
-        full_name=full_name,
+    patient = (
+        db.query(Patient)
+        .filter(Patient.telegram_chat_id == telegram_chat_id, Patient.is_deleted == False)  # noqa: E712
+        .first()
     )
+
+    if not patient:
+        log.warning("[Pipeline] Unknown chat_id=%s", telegram_chat_id)
+        return "This number is not linked to any patient in our system."
+
     conversation = _get_or_create_active_conversation(db, patient_id=patient.id)
 
-    # 3: store inbound
+    # Store inbound message
     inbound = Message(
         conversation_id=conversation.id,
         direction=MessageDirection.inbound,
         content=text,
-        telegram_message_id=telegram_message_id,
     )
     db.add(inbound)
     conversation.last_message_at = datetime.now(timezone.utc)
     db.flush()
 
-    # Refresh history (now includes the inbound message we just added)
-    history = list(conversation.messages) + [inbound]
+    # Build context
+    patient_context = _build_patient_context(patient)
+    history_summary = _build_history_summary(db, patient, conversation)
+    current_msgs    = _get_current_session_messages(conversation, inbound)
 
-    # 4: generate AI reply
-    reply_text = ai_service.generate_patient_reply(history)
+    # Generate reply — also tells us if it was urgent (flagged)
+    reply_text, flagged = ai_service.generate_patient_reply(
+        current_msgs,
+        patient_context=patient_context,
+        history_summary=history_summary,
+    )
 
-    # 5: store outbound
+    # Store outbound message
     outbound = Message(
         conversation_id=conversation.id,
         direction=MessageDirection.outbound,
@@ -73,17 +72,20 @@ async def handle_inbound_message(
     conversation.last_message_at = datetime.now(timezone.utc)
     db.flush()
 
-    # 6 + 7: risk assessment
-    history.append(outbound)
-    old_risk = conversation.current_risk
-    risk_result = ai_service.assess_risk(history)
+    # Risk assessment
+    # If the reply was flagged as urgent, skip the classify call and force HIGH
+    old_risk    = conversation.current_risk
+    risk_result = ai_service.assess_risk(
+        current_msgs,
+        patient_context=patient_context,
+        history_summary=history_summary,
+        force_high=flagged,
+    )
     new_risk: RiskLevel = risk_result["level"]
-    conversation.current_risk = new_risk
-    conversation.risk_reason  = risk_result["reason"]
+    conversation.current_risk     = new_risk
+    conversation.risk_reason      = risk_result["reason"]
     conversation.last_assessed_at = datetime.now(timezone.utc)
 
-    # If risk just became HIGH (transition), reset acknowledgement so
-    # the doctor sees a fresh alert.
     if new_risk == RiskLevel.high and old_risk != RiskLevel.high:
         conversation.is_acknowledged = False
 
@@ -91,11 +93,15 @@ async def handle_inbound_message(
     db.refresh(conversation)
 
     log.info(
-        "Triage done — patient=%s conv=%s risk=%s→%s",
-        patient.full_name, conversation.id, old_risk.value, new_risk.value,
+        "[Pipeline] patient=%s risk=%s→%s flagged=%s reply=%r",
+        patient.full_name, old_risk.value, new_risk.value, flagged, reply_text[:60],
     )
 
-    # 8 + 9: broadcast WS events
+    messaging_service.send_telegram_message(
+        chat_id=str(telegram_chat_id),
+        text=reply_text,
+    )
+
     await _broadcast_events(
         conversation=conversation,
         new_message=outbound,
@@ -105,49 +111,66 @@ async def handle_inbound_message(
     return reply_text
 
 
-# ─────────────────────────────────────────
-# Internal helpers
-# ─────────────────────────────────────────
+def _build_patient_context(patient: Patient) -> str:
+    parts = [f"Patient: {patient.full_name}"]
+    if patient.date_of_birth:
+        from datetime import date
+        age = (date.today() - patient.date_of_birth).days // 365
+        parts.append(f"Age: {age}")
+    if patient.diagnosis:
+        parts.append(f"Diagnosis: {patient.diagnosis}")
+    if patient.clinical_notes:
+        parts.append(f"Doctor's notes: {patient.clinical_notes}")
+    return ". ".join(parts)
 
-def _get_or_create_patient(
+
+def _build_history_summary(
     db: Session,
-    *,
-    telegram_chat_id: int,
-    telegram_username: str | None,
-    full_name: str,
-) -> Patient:
-    patient = (
-        db.query(Patient)
-        .filter(Patient.telegram_chat_id == telegram_chat_id)
-        .first()
+    patient: Patient,
+    current_conversation: Conversation,
+) -> str:
+    past_convs = (
+        db.query(Conversation)
+        .filter(
+            Conversation.patient_id == patient.id,
+            Conversation.id != current_conversation.id,
+            Conversation.status == ConversationStatus.active,
+        )
+        .order_by(Conversation.created_at.desc())
+        .limit(3)
+        .all()
     )
-    if patient:
-        # Keep username/name fresh if Telegram updated them
-        changed = False
-        if telegram_username and patient.telegram_username != telegram_username:
-            patient.telegram_username = telegram_username
-            changed = True
-        if full_name and patient.full_name != full_name:
-            patient.full_name = full_name
-            changed = True
-        if changed:
-            db.flush()
-        return patient
 
-    patient = Patient(
-        telegram_chat_id=telegram_chat_id,
-        telegram_username=telegram_username,
-        full_name=full_name or "Unknown patient",
-    )
-    db.add(patient)
-    db.flush()
-    log.info("Created new patient %s (tg_chat=%s)", patient.full_name, telegram_chat_id)
-    return patient
+    if not past_convs:
+        return ""
+
+    lines = ["Previous follow-up history (most recent first):"]
+    for conv in past_convs:
+        date_str = conv.created_at.strftime("%Y-%m-%d") if conv.created_at else "unknown date"
+        risk_str = conv.current_risk.value.upper() if conv.current_risk else "UNKNOWN"
+
+        patient_msgs = [
+            m.content for m in conv.messages
+            if m.direction == MessageDirection.inbound
+        ]
+        symptom_snippet = "; ".join(patient_msgs[-2:]) if patient_msgs else "no messages recorded"
+        lines.append(f"- {date_str} | Risk: {risk_str} | Symptoms: {symptom_snippet[:150]}")
+        if conv.risk_reason:
+            lines.append(f"  Assessment: {conv.risk_reason[:100]}")
+
+    return "\n".join(lines)
 
 
-def _get_or_create_active_conversation(
-    db: Session, *, patient_id
-) -> Conversation:
+def _get_current_session_messages(
+    conversation: Conversation,
+    latest_inbound: Message,
+) -> list[Message]:
+    existing = [m for m in conversation.messages if m.id != latest_inbound.id]
+    all_msgs = existing + [latest_inbound]
+    return all_msgs[-6:]
+
+
+def _get_or_create_active_conversation(db: Session, *, patient_id) -> Conversation:
     conv = (
         db.query(Conversation)
         .filter(
@@ -176,7 +199,6 @@ async def _broadcast_events(
     new_message: Message,
     old_risk: RiskLevel,
 ) -> None:
-    """Push WS events to all connected doctor dashboards."""
     list_item = ConversationListItem(
         id=conversation.id,
         patient=PatientOut.model_validate(conversation.patient),
@@ -190,7 +212,6 @@ async def _broadcast_events(
         message_count=len(conversation.messages),
     )
 
-    # Always broadcast the message event (for live in-place updates)
     await manager.broadcast(
         WSMessagePayload(
             conversation_id=conversation.id,
@@ -199,8 +220,9 @@ async def _broadcast_events(
         ).model_dump(mode="json")
     )
 
-    # High-risk alert: fired ONLY on transition into HIGH
-    if conversation.current_risk == RiskLevel.high and old_risk != RiskLevel.high:
-        await manager.broadcast(
-            WSAlertPayload(conversation=list_item).model_dump(mode="json")
-        )
+    # Alert on any risk transition, not just HIGH
+    if conversation.current_risk != old_risk:
+        if conversation.current_risk == RiskLevel.high and old_risk != RiskLevel.high:
+            await manager.broadcast(
+                WSAlertPayload(conversation=list_item).model_dump(mode="json")
+            )
