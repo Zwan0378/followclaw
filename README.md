@@ -12,8 +12,8 @@ FollowClaw automates post-discharge patient follow-up using a locally-run medica
 Browser (Doctor Dashboard)
         │
         ▼
-┌───────────────┐     HTTP      ┌─────────────────────┐
-│   Frontend    │ ──────────── │      Backend         │
+┌───────────────┐     HTTP     ┌───────────────────────┐
+│   Frontend    │ ──────────── │      Backend          │
 │  React PWA    │              │     FastAPI           │
 │  Port 3000    │              │     Port 8000         │
 └───────────────┘              └──────────┬────────────┘
@@ -22,9 +22,9 @@ Browser (Doctor Dashboard)
                           │               │               │
                           ▼               ▼               ▼
                    ┌──────────┐  ┌──────────────┐  ┌──────────┐
-                   │PostgreSQL│  │   Chatbot     │  │Messaging │
-                   │+pgvector │  │  MedGemma 4B  │  │ Telegram │
-                   │Port 5432 │  │  Port 8002    │  │Port 8001 │
+                   │PostgreSQL│  │   Chatbot    │  │Messaging │
+                   │+pgvector │  │  MedGemma 4B │  │ Telegram │
+                   │Port 5432 │  │  Port 8002   │  │Port 8001 │
                    └──────────┘  └──────────────┘  └──────────┘
                                           │
                                     NVIDIA GPU
@@ -66,8 +66,8 @@ All services run in Docker containers on the hospital's own hardware. No patient
 
 ```bash
 # Each service lives on its own branch
-git clone <repo-url> backend   && cd backend   && git checkout backend   && cd ..
-git clone <repo-url> frontend  && cd frontend  && git checkout frontend  && cd ..
+git clone <repo-url> backend   && cd backend   && git checkout backend-dev   && cd ..
+git clone <repo-url> frontend  && cd frontend  && git checkout frontend-dev  && cd ..
 git clone <repo-url> chatbot   && cd chatbot   && git checkout chatbot-service && cd ..
 git clone <repo-url> messaging && cd messaging && git checkout messaging-service && cd ..
 ```
