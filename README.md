@@ -41,7 +41,7 @@ All services run in Docker containers on the hospital's own hardware. No patient
 
 | Service | Technology | Port | Purpose |
 |---|---|---|---|
-| `frontend` | React PWA + Vite + Bun + Nginx | 3000 | Doctor dashboard |
+| `frontend` | React 19 + Vite + Tailwind CSS PWA, built with Bun, served by Nginx | 3000 | Doctor and admin dashboard |
 | `backend` | FastAPI + SQLAlchemy + PostgreSQL | 8000 | Core API, business logic, routing |
 | `db` | PostgreSQL 16 + pgvector | 5432 | Persistent storage |
 | `chatbot` | MedGemma 4B-it + FastAPI + bitsandbytes | 8002 | AI follow-up replies + risk classification |
@@ -62,19 +62,22 @@ All services run in Docker containers on the hospital's own hardware. No patient
 
 ## Quick Start
 
-### 1. Clone the repository branches
+### 1. Clone the repository and check out each service
+
+`main` holds `docker-compose.yml`, `.env.example` and `init/`. Each service lives on its own branch, so check them out into the folders `docker-compose.yml` expects:
 
 ```bash
-# Each service lives on its own branch
-git clone <repo-url> backend   && cd backend   && git checkout backend-dev   && cd ..
-git clone <repo-url> frontend  && cd frontend  && git checkout frontend-dev  && cd ..
-git clone <repo-url> chatbot   && cd chatbot   && git checkout chatbot-service && cd ..
-git clone <repo-url> messaging && cd messaging && git checkout messaging-service && cd ..
+git clone https://github.com/Zwan0378/followclaw.git
+cd followclaw
+git worktree add backend   backend-dev
+git worktree add frontend  frontend-dev
+git worktree add chatbot   chatbot-service
+git worktree add messaging messaging-service
 ```
 
 ### 2. Configure environment
 
-Copy `.env` to the project root and fill in all values:
+Create `.env` in the project root from the template and fill in all values:
 
 ```bash
 cp .env.example .env
@@ -161,13 +164,15 @@ MEDGEMMA_MODEL_NAME=google/medgemma-4b-it
 ## Project Structure
 
 ```
-root/
+followclaw/                     # branch: main
 ├── docker-compose.yml          # Orchestrates all 5 services
-├── .env                        # Environment variables (never commit)
+├── .env.example                # Template for .env (the real .env is never committed)
 ├── init/
-│   └── 01_schema.sql           # PostgreSQL extensions (uuid-ossp, pgvector, pg_trgm)
+│   └── 01_schema.sql           # PostgreSQL extensions (uuid-ossp, pgcrypto, pgvector, pg_trgm)
 │                               # Tables are created by SQLAlchemy on startup
-├── backend/                    # FastAPI backend (branch: backend)
+├── MVP FIGMA UI/               # Figma mockups of every screen
+├── UI design/                  # Logo
+├── backend/                    # FastAPI backend (branch: backend-dev)
 │   ├── Dockerfile
 │   ├── requirements.txt
 │   └── app/
@@ -188,14 +193,17 @@ root/
 │           ├── ai_service.py       # HTTP client → chatbot microservice
 │           └── messaging_service.py # HTTP client → messaging microservice
 │
-├── frontend/                   # React PWA (branch: frontend)
+├── frontend/                   # React PWA (branch: frontend-dev)
 │   ├── Dockerfile              # Bun build → Nginx serve
 │   ├── nginx.conf              # SPA fallback + PWA headers
 │   └── src/
 │       ├── lib/api.js          # All API calls, token management, WebSocket
+│       ├── components/
+│       │   └── Sidebar.jsx
 │       └── pages/
 │           ├── Login.jsx
 │           ├── Register.jsx
+│           ├── ForgotPassword.jsx
 │           ├── DoctorDashboard.jsx
 │           ├── AdminDashboard.jsx
 │           ├── PatientDatabase.jsx  # Add patient, QR onboarding, risk display
@@ -384,9 +392,10 @@ docker compose down -v
 
 | Branch | Local folder | Purpose |
 |---|---|---|
-| `backend` | `backend/` | FastAPI backend |
-| `frontend` | `frontend/` | React PWA frontend |
+| `main` | project root | `docker-compose.yml`, `.env.example`, `init/`, UI mockups |
+| `backend-dev` | `backend/` | FastAPI backend |
+| `frontend-dev` | `frontend/` | React PWA frontend |
 | `chatbot-service` | `chatbot/` | MedGemma inference microservice |
 | `messaging-service` | `messaging/` | Telegram messaging microservice |
 
-The `docker-compose.yml` and `.env` live in the project root and are **not committed to any branch**.
+The service folders are Git worktrees of their branches (see [Quick Start](#1-clone-the-repository-and-check-out-each-service)). `.env` lives in the project root and is **never committed**.
