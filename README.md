@@ -315,7 +315,7 @@ POST /messages/inbound/telegram → Backend
 - Loaded in **4-bit NF4 quantization** (bitsandbytes) — fits in 8GB VRAM
 - Uses **greedy decoding** for stable, deterministic outputs
 - Gated model — requires HuggingFace account approval and read token
-- Weights cached in Docker volume `project_model_cache` after first download
+- Weights cached in Docker volume `followclaw_model_cache` after first download
 
 ---
 
@@ -323,8 +323,8 @@ POST /messages/inbound/telegram → Backend
 
 | Volume | Contains | Survives restart? |
 |---|---|---|
-| `project_db_data` | All patient, conversation, and user data | ✅ Yes |
-| `project_model_cache` | MedGemma 4B weights (~8GB) | ✅ Yes |
+| `followclaw_db_data` | All patient, conversation, and user data | ✅ Yes |
+| `followclaw_model_cache` | MedGemma 4B weights (~8GB) | ✅ Yes |
 
 To wipe everything and start fresh:
 ```bash
