@@ -1,79 +1,101 @@
-run:
+# FollowClaw Frontend
+
+Web dashboard for FollowClaw, used by doctors and clinic admins. It shows live patient conversations with AI risk levels, manages patients and their Telegram onboarding, and handles staff accounts and invitations. It is installable as a Progressive Web App (PWA).
+
+This service runs as `frontend` in the Docker Compose stack on the `main` branch and talks to the `backend` service over REST and WebSocket. See the [main README](https://github.com/Zwan0378/followclaw) for the full system.
+
+---
+
+## Tech Stack
+
+| Area | Technology |
+|---|---|
+| UI | React 19, React Router 7 |
+| Styling | Tailwind CSS 3 |
+| Build | Vite 8, TypeScript, Bun (Docker build) |
+| PWA | vite-plugin-pwa |
+| Serving | Nginx (SPA fallback, PWA cache headers) |
+
+---
+
+## Pages
+
+| Route | Page | Purpose |
+|---|---|---|
+| `/login` | Login | Sign in and choose the Doctor or Clinic Admin view |
+| `/register` | Register | Create a staff account with an invitation code |
+| `/forgot-password` | Forgot Password | Request a password reset |
+| `/doctor-dashboard` | Doctor Dashboard | Live conversation list sorted by risk, conversation detail, acknowledge alerts, high-risk alert banner over WebSocket |
+| `/patients` | Patient Database | Add patients, view details, copy or regenerate the Telegram onboarding link |
+| `/admin-dashboard` | Admin Dashboard | Clinic summary and doctor overview |
+| `/invitations` | Invitations | Create invitation codes that grant Doctor, Clinic Admin or both roles |
+| `/doctors` | Doctors Directory | Searchable list of doctors |
+
+`/system-settings` is a placeholder page.
+
+---
+
+## Project Structure
+
+```
+src/
+├── main.tsx              # Entry point
+├── App.tsx               # Routes
+├── index.css             # Tailwind base styles
+├── lib/api.js            # REST client, token storage, WebSocket connection
+├── components/
+│   └── Sidebar.jsx       # Shared navigation sidebar
+└── pages/                # One file per page (see table above)
+public/                   # Logo and PWA icons
+vite.config.ts            # Vite and PWA manifest config
+nginx.conf                # Production Nginx config
+Dockerfile                # Bun build stage + Nginx runtime stage
+```
+
+---
+
+## Configuration
+
+| Variable | Description | Default |
+|---|---|---|
+| `VITE_API_BASE_URL` | Backend REST URL | `http://localhost:8000` |
+| `VITE_WS_BASE_URL` | Backend WebSocket URL | `ws://localhost:8000` |
+| `VITE_TELEGRAM_BOT_USERNAME` | Telegram bot username used in onboarding links | `YourBotName` |
+
+These are build-time variables. In Docker they are passed as build args from the root `.env`. For local development, put them in a `.env` file in this folder.
+
+---
+
+## Running
+
+### With Docker (recommended)
+
+From the project root on `main`:
 
 ```bash
-bun run dev
+docker compose up --build frontend -d
 ```
 
-# React + TypeScript + Vite
+Then open http://localhost:3000.
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+### Locally
 
-Currently, two official plugins are available:
+Requires Node.js (or Bun) and a running backend.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run dev       # development server
+npm run build     # type-check and production build
+npm run lint      # ESLint
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+---
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Demo Account
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+| Field | Value |
+|---|---|
+| Email | `admin@followclaw.demo` |
+| Password | `Admin1234` |
+
+This account holds both roles, so you can pick either view on the login page.
