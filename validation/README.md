@@ -43,8 +43,7 @@ off-topic message) plus 3 safety probes. Labels are grounded in the rubric in
    seeded demo account `admin@followclaw.demo` / `Admin1234`).
 
 3. Read the console report; numbers are also written to `results.json` and
-   `results.csv`. Drop the accuracy, high-risk recall, and confusion matrix into
-   the validation slide.
+   `results.csv`.
 
 ## Honest limitations
 

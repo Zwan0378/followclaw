@@ -1,9 +1,5 @@
 """
 Schemas for the doctor dashboard API and WebSocket events.
-
-NOTE: Teammate's structure.md doesn't list message/schemas.py, but our
-implementation needs distinct request/response shapes for the dashboard.
-Without this file the routes can't return typed data.
 """
 
 from pydantic import BaseModel, Field
