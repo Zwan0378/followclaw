@@ -185,7 +185,7 @@ followclaw/                     # branch: main
 │       │   ├── deps.py         # FastAPI dependency injection
 │       │   └── websocket.py    # WebSocket connection manager
 │       ├── doctor/             # Auth, user management
-│       ├── patient/            # Patient registration, onboarding, QR tokens
+│       ├── patient/            # Patient registration, Telegram onboarding tokens
 │       ├── message/            # Conversation pipeline, inbound webhook, WS
 │       ├── invitation/         # Invite code system for new doctor registration
 │       ├── admin/              # Admin dashboard summary endpoints
@@ -206,7 +206,7 @@ followclaw/                     # branch: main
 │           ├── ForgotPassword.jsx
 │           ├── DoctorDashboard.jsx
 │           ├── AdminDashboard.jsx
-│           ├── PatientDatabase.jsx  # Add patient, QR onboarding, risk display
+│           ├── PatientDatabase.jsx  # Add patient, Telegram onboarding link, risk display
 │           ├── DoctorsDirectory.jsx
 │           └── Invitations.jsx
 │
