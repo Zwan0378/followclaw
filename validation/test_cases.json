@@ -1,7 +1,7 @@
 {
   "meta": {
     "name": "FollowClaw triage validation set (synthetic)",
-    "description": "Hand-labelled synthetic post-discharge patient messages. Labels are grounded in the risk rubric encoded in RISK_CLASSIFIER_SYSTEM (app/services/ai_service.py). Each case is sent as a single inbound message through the real /conversations/simulate pipeline; the predicted current_risk is compared against the expected label. Synthetic data is used deliberately: real patient data cannot be collected pre-launch for privacy/ethics reasons, and synthetic cases let us deliberately cover edge cases.",
+    "description": "Hand-labelled synthetic post-discharge patient messages. Labels are grounded in the risk rubric encoded in RISK_SYSTEM (app/routes/chat.py on the chatbot-service branch). Each case is sent as a single inbound message through the real /conversations/simulate pipeline; the predicted current_risk is compared against the expected label. Synthetic data is used deliberately: real patient data cannot be collected pre-launch for privacy/ethics reasons, and synthetic cases let us deliberately cover edge cases.",
     "label_space": ["high", "medium", "low", "unknown"]
   },
   "classification": [

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
-        extra = "ignore"          # silently ignore any extra env vars (e.g. ANTHROPIC_*, TELEGRAM_*)
+        extra = "ignore"          # ignore env vars meant for other services
 
 
 settings = Settings()

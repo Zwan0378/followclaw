@@ -17,8 +17,8 @@ Nothing here fabricates numbers: every figure comes from a live model call.
 
 USAGE
 -----
-1. Start Postgres, the FastAPI server, and set ANTHROPIC_API_KEY in backend/.env
-   (the bot does NOT need to be running for this — we use /simulate).
+1. Start the database, backend and chatbot services
+   (Telegram does NOT need to be set up for this — we use /simulate).
 2. From this folder:
 
        pip install requests

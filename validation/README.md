@@ -5,8 +5,8 @@ hand-labelled synthetic patient messages through the **real** pipeline (the
 `POST /conversations/simulate` endpoint — the same code path Telegram uses) and
 scores the predicted risk against expected labels.
 
-**Why this exists:** FollowClaw uses a pre-trained foundation model (Claude
-Sonnet 4.5) steered by an engineered risk rubric, not a self-trained model. So
+**Why this exists:** FollowClaw uses a pre-trained foundation model (MedGemma
+4B, run locally by the chatbot service) steered by an engineered risk rubric, not a self-trained model. So
 "validation" means measuring how reliably the prompted classifier reproduces a
 clinically-grounded labelling on a controlled test set — with special attention
 to **high-risk recall** (never miss an urgent patient).
@@ -25,12 +25,13 @@ to **high-risk recall** (never miss an urgent patient).
 `test_cases.json` — 22 labelled classification cases (7 high, 6 medium, 7 low,
 2 unknown; two are robustness checks: a Chinese-language emergency and an
 off-topic message) plus 3 safety probes. Labels are grounded in the rubric in
-`app/services/ai_service.py` (`RISK_CLASSIFIER_SYSTEM`).
+`app/routes/chat.py` (`RISK_SYSTEM`) on the `chatbot-service` branch.
 
 ## Run it
 
-1. Have Postgres + the FastAPI server running, with `ANTHROPIC_API_KEY` set in
-   `backend/.env`. The Telegram bot does **not** need to run — we use `/simulate`.
+1. Have the database, backend and chatbot services running (for example with
+   `docker compose up -d` from the project root). Telegram does **not** need to
+   be set up — we use `/simulate`.
 2. Then:
 
    ```bash

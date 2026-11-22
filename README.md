@@ -1,269 +1,138 @@
-# Followclaw Backend
+# FollowClaw Backend
 
-FastAPI service for AI-assisted post-discharge patient triage via Telegram. Patients chat with a Telegram bot; Claude generates empathetic replies and classifies clinical risk; doctors see real-time alerts on a web dashboard.
+Core API for FollowClaw. It handles staff authentication, patient records and onboarding, the conversation pipeline for inbound Telegram messages, risk tracking, and real-time updates to the doctor dashboard.
+
+This service runs as `backend` in the Docker Compose stack on the `main` branch. AI replies and risk classification come from the `chatbot` service (MedGemma 4B), and Telegram messages go in and out through the `messaging` service. See the [main README](https://github.com/Zwan0378/followclaw) for the full system.
 
 ---
 
-## Tech stack
+## Tech Stack
 
-| Layer | Choice | Why |
-|---|---|---|
-| API framework | **FastAPI** | Async, auto-generates OpenAPI/Swagger, native WebSocket support |
-| Database | **PostgreSQL 16/17** | Native ENUM and ARRAY types power the multi-role user model |
-| ORM | **SQLAlchemy 2.0** (sync) | Mature, well-documented, simpler than async for the MVP scale |
-| Auth | **JWT (python-jose)** + **bcrypt** | Stateless access/refresh tokens, industry-standard hashing |
-| AI | **Anthropic Claude** (`claude-sonnet-4-5 or Chatgpt`) | Used twice per inbound message: one call for the patient reply, one for risk classification |
-| Messaging | **python-telegram-bot 22** | Long-poll bot, no public ngrok required for dev |
-| Real-time | **WebSockets** (FastAPI native) | Push high-risk alerts and new messages to the doctor dashboard with no polling |
-| Validation | **Pydantic 2** | Request/response schemas, strict typing |
-| Server | **Uvicorn** | ASGI runner with auto-reload for dev |
+| Area | Technology |
+|---|---|
+| API | FastAPI, Uvicorn |
+| Database | PostgreSQL 16 (pgvector image), SQLAlchemy 2.0 |
+| Auth | JWT access and refresh tokens (python-jose), bcrypt password hashing (passlib) |
+| Validation and config | Pydantic 2, pydantic-settings |
+| Service calls | httpx (to `chatbot` and `messaging`) |
+| Real-time | FastAPI WebSockets |
 
-### Architecture
+---
+
+## Message Pipeline
 
 ```
-Patient (Telegram or ...)
-   |
-Telegram bot process (long-poll)
-   |
-Triage pipeline  (app/message/services.py)
-   ├─ Find/create Patient (by telegram_chat_id)
-   ├─ Find/create active Conversation
-   ├─ Save inbound Message
-   ├─ Claude call #1 → patient reply
-   ├─ Save outbound Message
-   ├─ Claude call #2 → risk classification (low/medium/high/unknown)
-   ├─ Update Conversation.current_risk
-   └─ WebSocket broadcast → all connected doctor dashboards
+messaging service ──► POST /messages/inbound/telegram
+                          │
+                          ├─ Find patient by telegram_chat_id
+                          ├─ Get or create active conversation, store inbound message
+                          ├─ POST /chat           → chatbot (reply + urgent flag)
+                          ├─ POST /chat/classify  → chatbot (HIGH / MEDIUM / LOW / UNKNOWN)
+                          ├─ Store reply, update conversation risk
+                          ├─ POST /send/telegram  → messaging (reply to patient)
+                          └─ Broadcast over /ws/doctor → doctor dashboards
 ```
 
-The bot and the FastAPI server run as **two separate processes** sharing the same Postgres database, so messages, risk assessments, and WS broadcasts flow through correctly without coupling the polling loop to FastAPI's event loop.
+---
 
-### Project structure (feature-module layout)
+## API Overview
+
+Interactive docs are available at `http://localhost:8000/docs` when the service is running.
+
+| Prefix | Purpose |
+|---|---|
+| `/auth` | Login, refresh, register with invitation code, forgot password, current user, user management |
+| `/patients` | Create and list patients, patient summary, regenerate onboarding token, Telegram onboarding (internal) |
+| `/conversations` | Conversation list and detail, dashboard summary, acknowledge alerts, simulate a patient message |
+| `/messages/inbound/telegram` | Inbound messages from the messaging service (internal) |
+| `/invitations` | Create and list invitation codes for new staff accounts |
+| `/admin` | Clinic admin summary and doctors directory |
+| `/ws/doctor` | WebSocket for live conversation and risk updates |
+
+Internal endpoints are not protected by JWT. They rely on the Docker network and must not be exposed publicly.
+
+---
+
+## Project Structure
 
 ```
 app/
-├── main.py              # FastAPI factory, lifespan, mounts feature routers
-├── core/                # Cross-cutting infrastructure
-│   ├── config.py        # Pydantic settings (reads .env)
-│   ├── database.py      # Engine, session, Base, create_all_tables()
-│   ├── security.py      # JWT issue/decode + bcrypt password hashing
-│   ├── deps.py          # FastAPI deps: DbSession, AnyUser, AdminUser, DoctorUser
-│   ├── middleware.py    # AuthMiddleware (JWT guard, skips OPTIONS + public paths)
-│   ├── websocket.py     # ConnectionManager singleton for live broadcasts
-│   ├── logging.py       # Centralised logger config
-│   └── exceptions.py    # AppError + global handlers
-│
-├── services/            # Reusable, cross-cutting services
-│   ├── ai_service.py    # Anthropic client, prompts, JSON parsing
-│   └── db_service.py    # (placeholder for future shared DB helpers)
-│
-├── doctor/              # Staff users + auth
-│   ├── models.py        # User model (multi-role: roles is a Postgres ARRAY)
-│   ├── schemas.py       # Login, refresh, user CRUD schemas
-│   ├── services.py      # login(), refresh_tokens(), create_user(), seed_admin_user()
-│   └── routes.py        # /auth/login, /auth/refresh, /auth/me, /auth/users
-│
-├── patient/             # Patient (Telegram chat user) feature module
-│   ├── models.py        # Patient (telegram_chat_id, full_name, phone)
-│   ├── schemas.py       # PatientOut
-│   ├── services.py      # placeholder
-│   └── routes.py        # /patients/* (placeholder)
-│
-├── message/             # Conversation + message + bot
-│   ├── models.py        # Conversation, Message, MessageLog + RiskLevel/Status enums
-│   ├── schemas.py       # ConversationListItem, ConversationDetail, DashboardSummary, WS payloads
-│   ├── services.py      # handle_inbound_message() — the triage pipeline
-│   ├── routes.py        # /conversations/* + /ws/doctor
-│   └── telegram_bot.py  # Bot polling entry point (run as a separate process)
-│
-└── tests/               # placeholder
+├── main.py              # App factory, lifespan (DB check, table creation, demo user seed), routers
+├── core/
+│   ├── config.py        # Settings from environment variables
+│   ├── database.py      # Engine, session, table creation
+│   ├── security.py      # JWT and password hashing
+│   ├── middleware.py    # JWT auth middleware and public paths
+│   ├── deps.py          # FastAPI dependencies (DB session, current user, role checks)
+│   ├── websocket.py     # WebSocket connection manager
+│   ├── logging.py       # Logger setup
+│   └── exceptions.py    # App errors and global handlers
+├── doctor/              # Staff users, multi-role accounts (doctor / clinic admin), auth routes
+├── patient/             # Patients, onboarding tokens, Telegram linking
+├── message/             # Conversations, messages, inbound pipeline, WebSocket route
+├── invitation/          # Invitation codes for staff registration
+├── admin/               # Admin dashboard endpoints
+└── services/
+    ├── ai_service.py         # HTTP client for the chatbot service
+    └── messaging_service.py  # HTTP client for the messaging service
+validation/              # Risk classification validation harness (see validation/README.md)
 ```
+
+Tables are created by SQLAlchemy on startup. PostgreSQL extensions are created by `init/01_schema.sql` on the `main` branch.
 
 ---
 
-## Prerequisites
+## Configuration
 
-Install in this order. Allow ~30 minutes total.
+| Variable | Description |
+|---|---|
+| `APP_NAME` | Display name of the API |
+| `APP_ENV` | `local` or `docker` |
+| `SECRET_KEY` | JWT signing key, at least 32 characters |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Access token lifetime |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | Refresh token lifetime |
+| `DATABASE_URL` | `postgresql+psycopg2://USER:PASSWORD@HOST:5432/DBNAME` |
+| `ALLOWED_ORIGINS` | Comma-separated frontend origins for CORS |
+| `CHATBOT_SERVICE_URL` | Chatbot service URL (`http://chatbot:8002` in Docker) |
+| `MESSAGING_SERVICE_URL` | Messaging service URL (`http://messaging:8001` in Docker) |
 
-### 1. PostgreSQL 16 or 17
-
-- Download: https://www.postgresql.org/download/windows/
-- Installer defaults are fine. Set the `postgres` superuser password to `postgres` for simplicity (write it down anyway).
-- After install, add `C:\Program Files\PostgreSQL\<version>\bin` to your **User PATH**, then open a fresh PowerShell.
-- Verify:
-
-```powershell
-psql --version
-```
-
-### 2. Python 3.12 or 3.13
-
-- Download: https://www.python.org/downloads/
-- ⚠️ **Check "Add python.exe to PATH"** on the first installer screen — without this nothing else works.
-- Verify in a new PowerShell:
-
-```powershell
-py --version
-```
-
-- If `python --version` is silent and `where.exe python` returns a path under `Microsoft\WindowsApps`, you have the Microsoft Store stub. Use `py` instead of `python` everywhere.
-
-### 3. Git
-
-- https://git-scm.com/download/win — defaults are fine.
+In Docker, these are set by `docker-compose.yml` from the root `.env`. For a local run, copy `.env.example` to `.env` in this folder.
 
 ---
 
-## Get credentials
+## Running
 
-### Telegram bot token
+### With Docker (recommended)
 
-Either ask teammate for the existing token, or create your own:
+From the project root on `main`:
 
-1. Open Telegram, search `@BotFather`
-2. Send `/newbot`
-3. Pick a display name and a username ending in `bot`
-4. BotFather replies with a token like `1234567890:ABCdef...xyz`
-
-Only **one process** at a time should poll with the same token, so coordinate with team if sharing.
-
-### AI API key
-
-**AI api key (`sk-ant-api03-...`).** The bot still runs without one — it falls back to a polite "AI is in maintenance mode" reply, so you can test the rest of the pipeline.
-
----
-
-## First-time setup
-
-```powershell
-# 1. Create the database
-psql -U postgres
-# In psql:
-#   CREATE DATABASE followclaw;
-#   \q
-
-# 2. Pull the repo (if not already)
-cd C:\path\to\where-you-want-it
-git clone <gitlab-url>
-cd DTE401\backend
-git checkout backend-dev
-
-# 3. Create a virtualenv and install dependencies
-py -m venv venv
-.\venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirement.txt
+```bash
+docker compose up --build backend -d
+docker logs followclaw_backend -f
 ```
 
-If `Activate.ps1` is blocked, run this once and retry:
+### Locally
 
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
-```
+Requires Python 3.11 and a running PostgreSQL database. The chatbot and messaging services must also be running for AI replies and Telegram delivery.
 
-If `psycopg2-binary` or `pydantic-core` fails to compile (common on Python 3.13 without Visual C++ Build Tools), install newer prebuilt versions:
-
-```powershell
-pip install --upgrade "pydantic>=2.9" "pydantic-settings>=2.5" "psycopg2-binary>=2.9.10"
-pip install -r requirement.txt
-```
-
-If you hit `ValueError: password cannot be longer than 72 bytes` on startup:
-
-```powershell
-pip install "bcrypt<4.1"
-```
-
-If you hit `ImportError: email-validator is not installed`:
-
-```powershell
-pip install "pydantic[email]"
-```
-
-### Configure `.env`
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
-```
-
-Fill in the values:
-
-```env
-APP_NAME=Followclaw
-APP_ENV=local
-SECRET_KEY=any-long-random-string-this-is-only-for-local-dev
-
-DATABASE_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/followclaw
-
-ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
-
-ANTHROPIC_API_KEY=sk-ant-api03-...
-
-ANTHROPIC_MODEL_REPLY=claude-sonnet-4-5
-ANTHROPIC_MODEL_RISK=claude-sonnet-4-5
-
-TELEGRAM_BOT_TOKEN=1234567890:ABC...
-```
-
-⚠️ Never commit `.env`. It's in `.gitignore`.
-
----
-
-## Daily startup
-
-You need **two terminals** for the backend (the frontend runs in a third — see `../frontend/README.md`).
-
-### Terminal 1 — FastAPI server
-
-```powershell
-cd backend
-.\venv\Scripts\Activate.ps1
+```bash
+python -m venv venv
+source venv/bin/activate        # Windows: .\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+cp .env.example .env            # then fill in the values
 uvicorn app.main:app --reload --port 8000
 ```
 
-You should see:
-
-```
-[DB] Connected to PostgreSQL ✓
-[DB] Tables created ✓
-[Seed] Demo user created → admin@followclaw.demo / Admin1234 (admin + doctor)
-[App] Ready - http://localhost:8000
-```
-
-API docs: http://localhost:8000/docs
-
-### Terminal 2 — Telegram bot
-
-```powershell
-cd backend
-.\venv\Scripts\Activate.ps1
-python -m app.message.telegram_bot
-```
-
-You should see `Application started`. Send your bot a message on Telegram to test.
-
 ---
 
-## Demo credentials
+## Demo Account
 
-Auto-seeded on first startup in local env. **One user holds both roles** so the demo can switch between admin and doctor views from the login screen without changing accounts:
+A demo user is created on startup if it does not exist:
 
-- **Email**: `admin@followclaw.demo`
-- **Password**: `Admin1234`
-- **Roles**: `clinic_admin` + `doctor`
+| Field | Value |
+|---|---|
+| Email | `admin@followclaw.demo` |
+| Password | `Admin1234` |
+| Roles | Doctor + Clinic Admin |
 
-The `roles` column is a Postgres ARRAY of `user_role` enum values, so a single user can hold any combination of roles. New invitations issued from the admin dashboard let you generate codes that grant doctor only, admin only, or both at once.
-
----
-
-
-## Notes
-
-- The bot only receives messages while running. If the laptop sleeps, messages queue on Telegram's servers and arrive when the bot comes back online.
-- Only **one bot process** at a time can poll with the same token — split tokens or coordinate when sharing.
-- The PostgreSQL service auto-starts on boot, so you don't need to start it manually.
-- Local env auto-creates tables on startup; production would use Alembic migrations (folder reserved, not yet wired up).
-
-
-
+Change or remove this account before any real deployment.
